@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { FINIS, interrompre } from './commandes.ts';
-import { DU } from './espace-restaurant.ts';
+import { avanceDue, DU } from './espace-restaurant.ts';
 import { attribuer, MISSIONS_MAX, solde } from './espace-livreur.ts';
 import { avecId, corps, creerComptePro, DROITS, exigerPro, lireImage, noter, texte, type ComptePro } from './pro.ts';
 import { debutJour, refuser, type Contexte } from './outils.ts';
@@ -22,7 +22,7 @@ export function routesEspaceAdmin(app: FastifyInstance, ctx: Contexte) {
         coalesce(sum(commission) FILTER (WHERE cree_le >= $1),0)::int AS commissions, count(*) FILTER (WHERE cree_le >= $1 AND statut IN ('refusee','annulee','echec'))::int AS annulations, count(*) FILTER (WHERE ${SANS_LIVREUR})::int AS "sansLivreur" FROM commandes c`, [t, FINIS])),
       ...(await un('SELECT count(*)::int AS reservations FROM reservations WHERE prevue_le >= $1 AND prevue_le < $2', [t, demain])),
       ...(await un('SELECT count(*)::int AS litiges FROM reclamations WHERE clos_le IS NULL')),
-      ...(await un(`SELECT (SELECT count(*) FROM livreurs l JOIN comptes_pro p ON p.id=l.compte_id WHERE l.statut='en_attente' AND p.verifie)::int AS "dossiersLivreurs", (SELECT count(*) FROM restaurants r WHERE statut='en_attente' AND (EXISTS (SELECT 1 FROM comptes_pro WHERE restaurant_id=r.id AND verifie) OR EXISTS (SELECT 1 FROM acces_restaurants WHERE restaurant_id=r.id)))::int AS "dossiersRestaurants", (SELECT count(*) FROM utilisateurs WHERE verifie)::int AS clients,
+      ...(await un(`SELECT (SELECT count(*) FROM livreurs l JOIN comptes_pro p ON p.id=l.compte_id WHERE l.statut='en_attente' AND p.verifie)::int AS "dossiersLivreurs", (SELECT count(*) FROM restaurants r WHERE statut='en_attente' AND (EXISTS (SELECT 1 FROM comptes_pro WHERE restaurant_id=r.id AND verifie) OR EXISTS (SELECT 1 FROM acces_restaurants WHERE restaurant_id=r.id)))::int AS "dossiersRestaurants", (SELECT count(*) FROM utilisateurs WHERE verifie AND NOT suspendu)::int AS clients,
         (SELECT count(*) FROM restaurants WHERE actif)::int AS restaurants, (SELECT count(*) FROM livreurs WHERE statut='valide')::int AS livreurs, (SELECT count(*) FROM livreurs WHERE disponible)::int AS disponibles`)),
       zones: await base.q(`SELECT commune, count(*)::int AS n FROM commandes WHERE commune IS NOT NULL AND cree_le >= $1 GROUP BY 1 ORDER BY 2 DESC LIMIT 6`, [new Date(t.getTime() - 6 * 86_400_000)]),
       actifs: await base.q(`SELECT r.nom, count(*)::int AS commandes, coalesce(sum(c.sous_total),0)::int AS ventes, r.note_somme, r.note_nombre FROM commandes c JOIN restaurants r ON r.id=c.restaurant_id WHERE c.cree_le >= $1 AND c.statut IN ('livree','remise') GROUP BY r.id ORDER BY 3 DESC LIMIT 5`, [new Date(t.getTime() - 6 * 86_400_000)]),
@@ -111,14 +111,14 @@ export function routesEspaceAdmin(app: FastifyInstance, ctx: Contexte) {
   });
 
   const comptes = (q: string) => base.q(`SELECT * FROM (
-      SELECT 'client' AS type, id, nom, telephone, (SELECT commune FROM adresses WHERE utilisateur_id=u.id AND principale LIMIT 1) AS commune, (SELECT count(*) FROM commandes WHERE utilisateur_id=u.id)::int AS activite, verifie AS actif FROM utilisateurs u WHERE NOT supprime
+      SELECT 'client' AS type, id, nom, telephone, (SELECT commune FROM adresses WHERE utilisateur_id=u.id AND principale LIMIT 1) AS commune, (SELECT count(*) FROM commandes WHERE utilisateur_id=u.id)::int AS activite, NOT suspendu AS actif FROM utilisateurs u WHERE verifie AND NOT supprime
       UNION ALL SELECT 'restaurant', id, nom, telephone, commune, (SELECT count(*) FROM commandes WHERE restaurant_id=r.id)::int, actif FROM restaurants r WHERE statut='valide'
       UNION ALL SELECT 'livreur', p.id, p.nom, p.telephone, (SELECT commune FROM livreur_zones WHERE livreur_id=p.id AND principale LIMIT 1), (SELECT count(*) FROM commandes WHERE livreur_id=p.id AND statut='livree')::int, p.actif FROM comptes_pro p JOIN livreurs l ON l.compte_id=p.id WHERE l.statut='valide') x
     WHERE $1='' OR nom ILIKE '%'||$1||'%' OR telephone ILIKE '%'||$1||'%' OR commune ILIKE '%'||$1||'%' ORDER BY type DESC, activite DESC, nom LIMIT 200`, [q]);
   app.get<{ Querystring: { q?: string } }>('/pro/admin/comptes', { schema: { querystring: { type: 'object', properties: { q: { type: 'string', maxLength: 60 } } } } }, async (req) => { await exigerPro(ctx, req, A, 'comptes'); return comptes((req.query.q ?? '').trim().replace(/[%_\\]/g, '')); });
   app.post<{ Params: { id: number; type: string }; Body: { actif: boolean } }>('/pro/admin/comptes/:type/:id', { schema: { params: { type: 'object', properties: { id: { type: 'integer' }, type: { enum: ['client', 'restaurant', 'livreur'] } } }, body: { type: 'object', additionalProperties: false, required: ['actif'], properties: { actif: { type: 'boolean' } } } } }, async (req) => {
     const compte = await exigerPro(ctx, req, A, 'comptes'), { id, type } = req.params, { actif } = req.body;
-    const [x] = type === 'client' ? await base.q('UPDATE utilisateurs SET verifie=$2 WHERE id=$1 AND NOT supprime RETURNING nom', [id, actif]) : type === 'restaurant' ? await base.q(`UPDATE restaurants SET actif=$2 WHERE id=$1 AND statut='valide' RETURNING nom`, [id, actif])
+    const [x] = type === 'client' ? await base.q('UPDATE utilisateurs SET suspendu=NOT $2::boolean WHERE id=$1 AND verifie AND NOT supprime RETURNING nom', [id, actif]) : type === 'restaurant' ? await base.q(`UPDATE restaurants SET actif=$2 WHERE id=$1 AND statut='valide' RETURNING nom`, [id, actif])
       : await base.q(`UPDATE comptes_pro SET actif=$2 WHERE id=$1 AND role='livreur' RETURNING nom`, [id, actif]);
     if (!x) refuser('Compte introuvable.', 'introuvable', 404);
     if (!actif && type === 'client') await base.q('DELETE FROM sessions WHERE utilisateur_id=$1', [id]);
@@ -169,18 +169,22 @@ export function routesEspaceAdmin(app: FastifyInstance, ctx: Contexte) {
   });
 
   const NET = `SELECT r.id, r.nom, count(c.id)::int AS nombre, coalesce(sum(c.commission),0)::int AS commission, coalesce(sum(${DU}),0)::int AS du,
-      (SELECT coalesce(sum(l.montant),0) FROM reclamations l JOIN commandes k ON k.id=l.commande_id WHERE k.restaurant_id=r.id AND l.a_charge='Restaurant' AND l.versement_id IS NULL)::int AS retenues
-    FROM restaurants r JOIN commandes c ON c.restaurant_id=r.id AND c.statut IN ('livree','remise') AND c.versement_id IS NULL`;
+      (SELECT coalesce(sum(l.montant),0) FROM reclamations l JOIN commandes k ON k.id=l.commande_id WHERE k.restaurant_id=r.id AND l.a_charge='Restaurant' AND l.versement_id IS NULL)::int AS retenues,
+      (SELECT coalesce(sum(v.avance),0) FROM reservations v WHERE v.restaurant_id=r.id AND v.versement_id IS NULL AND ${avanceDue('$1')})::int AS avances
+    FROM restaurants r LEFT JOIN commandes c ON c.restaurant_id=r.id AND c.statut IN ('livree','remise') AND c.versement_id IS NULL`;
   const finances = async () => {
     const semaine = new Date(debutJour(ctx.maintenant()).getTime() - 6 * 86_400_000);
     const livreurs = await base.q('SELECT p.id, p.nom FROM livreurs l JOIN comptes_pro p ON p.id=l.compte_id ORDER BY p.nom');
     return {
       ...(await base.q(`SELECT coalesce(sum(sous_total),0)::int AS ventes, coalesce(sum(commission),0)::int AS commissions, coalesce(sum(reduction),0)::int AS promos, coalesce(sum(frais_livraison),0)::int AS livraisons, coalesce(sum(gain_livreur),0)::int AS gains FROM commandes WHERE cree_le >= $1 AND statut IN ('livree','remise')`, [semaine]))[0],
-      aVerser: (await base.q(`${NET} GROUP BY r.id ORDER BY 5 DESC`)).map((x) => ({ ...x, net: x.du - x.retenues })),
-      versements: await base.q(`SELECT v.id, r.nom AS restaurant, v.montant, v.nombre, v.statut, v.cree_le AS "creeLe", v.prepare_par AS "prepareParId", p.nom AS "preparePar", q.nom AS "confirmePar" FROM versements v JOIN restaurants r ON r.id=v.restaurant_id JOIN comptes_pro p ON p.id=v.prepare_par LEFT JOIN comptes_pro q ON q.id=v.confirme_par ORDER BY v.id DESC LIMIT 30`),
+      aVerser: (await base.q(`${NET} GROUP BY r.id`, [debutJour(ctx.maintenant())])).filter((x) => x.nombre || x.avances).map((x) => ({ ...x, net: x.du + x.avances - x.retenues })).sort((a, b) => b.net - a.net),
+      // Avances encaissées, ni versées ni remboursées : la plateforme les doit au restaurant ou au client.
+      ...(await base.q(`SELECT coalesce(sum(avance),0)::int AS "avancesDetenues" FROM reservations WHERE statut_paiement IN ('paye','avance_perdue') AND versement_id IS NULL`))[0],
+      versements: await base.q(`SELECT v.id, r.nom AS restaurant, v.montant, v.nombre, v.avances, v.statut, v.cree_le AS "creeLe", v.prepare_par AS "prepareParId", p.nom AS "preparePar", q.nom AS "confirmePar" FROM versements v JOIN restaurants r ON r.id=v.restaurant_id JOIN comptes_pro p ON p.id=v.prepare_par LEFT JOIN comptes_pro q ON q.id=v.confirme_par ORDER BY v.id DESC LIMIT 30`),
       especes: (await Promise.all(livreurs.map(async (l) => ({ ...l, ...(await solde(base, l.id)) })))).filter((l) => l.especes || l.declare),
       reversements: await base.q(`SELECT v.id, p.nom AS livreur, v.montant, v.moyen, v.cree_le AS "creeLe" FROM reversements v JOIN comptes_pro p ON p.id=v.livreur_id WHERE v.statut='declare' ORDER BY v.id`),
-      remboursements: await base.q(`SELECT c.numero, coalesce(l.decision, c.motif, CASE WHEN c.rembourse_partiel > 0 THEN 'Plat remplacé ou retiré' ELSE 'Remboursement' END) AS motif, coalesce(nullif(l.montant,0), CASE WHEN c.statut_paiement='rembourse' THEN c.total+c.rembourse_partiel ELSE c.rembourse_partiel END) AS montant, c.moyen_paiement AS moyen, coalesce(p.nom,'Automatique') AS auteur FROM commandes c LEFT JOIN reclamations l ON l.commande_id=c.id AND l.montant > 0 LEFT JOIN comptes_pro p ON p.id=l.responsable WHERE c.statut_paiement='rembourse' OR l.montant > 0 OR c.rembourse_partiel > 0 ORDER BY c.id DESC LIMIT 20`),
+      remboursements: await base.q(`SELECT numero, motif, montant, moyen, auteur FROM (SELECT c.cree_le, c.numero, coalesce(l.decision, c.motif, CASE WHEN c.rembourse_partiel > 0 THEN 'Plat remplacé ou retiré' ELSE 'Remboursement' END) AS motif, coalesce(nullif(l.montant,0), CASE WHEN c.statut_paiement='rembourse' THEN c.total+c.rembourse_partiel ELSE c.rembourse_partiel END) AS montant, c.moyen_paiement AS moyen, coalesce(p.nom,'Automatique') AS auteur FROM commandes c LEFT JOIN reclamations l ON l.commande_id=c.id AND l.montant > 0 LEFT JOIN comptes_pro p ON p.id=l.responsable WHERE c.statut_paiement='rembourse' OR l.montant > 0 OR c.rembourse_partiel > 0
+        UNION ALL SELECT v.cree_le, v.numero, 'Avance de réservation', v.avance, v.moyen_paiement, 'Automatique' FROM reservations v WHERE v.avance > 0 AND v.statut_paiement='rembourse') x ORDER BY cree_le DESC LIMIT 20`),
     };
   };
   app.get('/pro/admin/finances', async (req) => { await exigerPro(ctx, req, A, 'finances'); return finances(); });
@@ -188,12 +192,17 @@ export function routesEspaceAdmin(app: FastifyInstance, ctx: Contexte) {
     const compte = await exigerPro(ctx, req, A, 'finances');
     await base.transaction(async (tx) => {
       const [r] = await tx.q('SELECT id, nom FROM restaurants WHERE id=$1 FOR UPDATE', [req.body.restaurantId]);
-      const [x] = await tx.q(`${NET} WHERE r.id=$1 GROUP BY r.id`, [req.body.restaurantId]);
-      if (!r || !x || x.du - x.retenues <= 0) refuser('Aucun montant à verser à ce restaurant.', 'montant', 409);
-      const [v] = await tx.q('INSERT INTO versements (restaurant_id,montant,commission,retenues,nombre,prepare_par,cree_le) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id', [r.id, x.du - x.retenues, x.commission, x.retenues, x.nombre, compte.id, ctx.maintenant()]);
+      if (!r) refuser('Restaurant introuvable.', 'introuvable', 404);
+      const jour = debutJour(ctx.maintenant()), [x] = await tx.q(`${NET} WHERE r.id=$2 GROUP BY r.id`, [jour, r.id]);
+      // Lignes verrouillées puis marquées une à une : une avance acquise entre-temps attend le versement suivant.
+      const resas = await tx.q(`SELECT v.id, v.avance FROM reservations v WHERE v.restaurant_id=$1 AND v.versement_id IS NULL AND ${avanceDue('$2')} FOR UPDATE`, [r.id, jour]);
+      const avances = resas.reduce((n, v) => n + v.avance, 0), net = x.du + avances - x.retenues;
+      if (net <= 0) refuser('Aucun montant à verser à ce restaurant.', 'montant', 409);
+      const [v] = await tx.q('INSERT INTO versements (restaurant_id,montant,commission,retenues,nombre,avances,prepare_par,cree_le) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id', [r.id, net, x.commission, x.retenues, x.nombre, avances, compte.id, ctx.maintenant()]);
+      await tx.q('UPDATE reservations SET versement_id=$2 WHERE id = ANY($1)', [resas.map((v) => v.id), v.id]);
       await tx.q(`UPDATE commandes SET versement_id=$2 WHERE restaurant_id=$1 AND statut IN ('livree','remise') AND versement_id IS NULL`, [r.id, v.id]);
       await tx.q(`UPDATE reclamations SET versement_id=$2 WHERE a_charge='Restaurant' AND versement_id IS NULL AND commande_id IN (SELECT id FROM commandes WHERE restaurant_id=$1)`, [r.id, v.id]);
-      await noter(tx, ctx, compte, `A préparé un versement de ${x.du - x.retenues} F`, r.nom);
+      await noter(tx, ctx, compte, `A préparé un versement de ${net} F`, r.nom);
     });
     return finances();
   });

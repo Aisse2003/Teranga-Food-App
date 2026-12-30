@@ -55,12 +55,13 @@ const reglages: [string, number, string][] = [
   ['avance_automatique', 0, 'Démonstration : faire avancer les commandes sans restaurant ni livreur (1 oui, 0 non)'],
 ];
 
-export async function remplir(base: Base, avecActivite = false) {
-  for (const [cle, valeur, libelle] of reglages)
-    await base.q('INSERT INTO reglages (cle, valeur, libelle) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [cle, valeur, libelle]);
-  const [{ n }] = await base.q<{ n: number }>('SELECT count(*)::int AS n FROM restaurants');
-  if (n) return;
+/** Ce dont la plateforme a besoin pour fonctionner, avec ou sans démonstration. Les contenus ne sont créés qu'une fois : l'administration peut ensuite les changer. */
+export async function installer(base: Base, demo: boolean) {
   await base.transaction(async (tx) => {
+    const [{ n }] = await tx.q<{ n: number }>('SELECT count(*)::int AS n FROM reglages');
+    for (const [cle, valeur, libelle] of reglages)
+      if (demo || cle !== 'avance_automatique') await tx.q('INSERT INTO reglages (cle, valeur, libelle) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [cle, valeur, libelle]);
+    if (n) return;
     for (const [i, nom] of [...new Set(restaurants.map((r) => r.cuisine)), 'Pizzeria', 'Traiteur'].entries()) await tx.q(`INSERT INTO categories VALUES ('restaurant',$1,$2) ON CONFLICT DO NOTHING`, [nom, i]);
     for (const [i, nom] of ['Plats', 'Entrées', 'Boissons', 'Desserts', 'Formules'].entries()) await tx.q(`INSERT INTO categories VALUES ('plat',$1,$2) ON CONFLICT DO NOTHING`, [nom, i]);
     for (const [q, r] of [
@@ -71,6 +72,15 @@ export async function remplir(base: Base, avecActivite = false) {
     ]) await tx.q('INSERT INTO questions (question,reponse) VALUES ($1,$2)', [q, r]);
     await tx.q(`INSERT INTO textes VALUES ('conditions','[À RÉDIGER par ATAABA Expertise, après avis d’un juriste]'), ('confidentialite','[À RÉDIGER, loi n° 2008-12 et déclaration à la CDP]') ON CONFLICT DO NOTHING`);
     await tx.q(`INSERT INTO forfaits (nom,prix,description) VALUES ('Pack Standard',NULL,'Prix à décider par ATAABA Expertise') ON CONFLICT DO NOTHING`);
+  });
+}
+
+/** Restaurants, comptes et commandes fictifs. */
+export async function remplir(base: Base, avecActivite = false) {
+  await installer(base, true);
+  const [{ n }] = await base.q<{ n: number }>('SELECT count(*)::int AS n FROM restaurants');
+  if (n) return;
+  await base.transaction(async (tx) => {
     await tx.q('INSERT INTO codes_promo (code, pourcentage, premiere_commande) VALUES ($1,$2,true) ON CONFLICT DO NOTHING', ['BIENVENUE', 10]);
     for (const r of restaurants) {
       const [{ id }] = await tx.q<{ id: number }>(

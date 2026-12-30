@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Base } from './db.ts';
-import { chiffrerMotDePasse } from './outils.ts';
+import { chiffrerMotDePasse, verifierMotDePasse } from './outils.ts';
 
 /** Comptes de démonstration, affichés sur les écrans de connexion en mode démo seulement. */
 export const COMPTES_DEMO = [
@@ -14,6 +14,13 @@ export const COMPTES_DEMO = [
   { role: 'admin', nom: 'Mariama Bâ', detail: 'Administratrice', telephone: '770000300' },
   { role: 'admin', nom: 'Serigne Gueye', detail: 'Finances', telephone: '770000301' },
 ].map((c) => ({ ...c, motDePasse: 'demo1234' }));
+
+/** Vrai si la base contient un compte professionnel ouvert avec le mot de passe public de la démonstration. */
+export async function contientComptesDemo(base: Base) {
+  const comptes = await base.q<{ mot_de_passe: string }>('SELECT mot_de_passe FROM comptes_pro WHERE telephone = ANY($1)', [COMPTES_DEMO.map((c) => `+221${c.telephone}`)]);
+  for (const c of comptes) if (await verifierMotDePasse('demo1234', c.mot_de_passe)) return true;
+  return false;
+}
 
 /** Une semaine de commandes fictives, pour que les tableaux de bord ne soient pas vides. */
 export async function creerActivite(base: Base) {

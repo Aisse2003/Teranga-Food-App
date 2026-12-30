@@ -8,6 +8,8 @@ import { debutJour, normaliserTelephone, refuser, reglage, type Contexte } from 
 export const PIECES = ['registre', 'responsable'];
 const MOTIFS = ['Plat épuisé', 'Cuisine saturée', 'Fermeture imprévue'];
 /** Ce que la plateforme doit au restaurant. En retrait payé en espèces, il a déjà l'argent en caisse. */
+/** Avance acquise au restaurant : client venu, absent, ou annulation trop tardive. Déduite de l'addition, donc sans commission. `jour` : début du jour, au-delà duquel une réservation confirmée ne peut plus être annulée. */
+export const avanceDue = (jour: string) => `(v.avance > 0 AND (v.statut_paiement='avance_perdue' OR (v.statut_paiement='paye' AND (v.statut IN ('honoree','absente') OR (v.statut='confirmee' AND v.prevue_le < ${jour})))))`;
 export const DU = `(c.sous_total - c.commission - CASE WHEN c.mode='retrait' AND c.moyen_paiement='Espèces' THEN c.total ELSE 0 END)`;
 
 export function routesEspaceRestaurant(app: FastifyInstance, ctx: Contexte) {
@@ -209,8 +211,10 @@ export function routesEspaceRestaurant(app: FastifyInstance, ctx: Contexte) {
   });
   app.get<{ Querystring: { du: string; au: string } }>('/pro/restaurant/releve', { schema: { querystring: { type: 'object', required: ['du', 'au'], properties: { du: JOUR, au: JOUR } } } }, async (req) => {
     const c = await exigerPro(ctx, req, R, 'finances');
-    return base.q(`SELECT c.numero, c.cree_le AS "creeLe", c.mode, c.moyen_paiement AS "moyenPaiement", c.sous_total AS articles, c.commission, ${DU} AS net, CASE WHEN v.statut='verse' THEN 'Versé' WHEN v.id IS NOT NULL THEN 'En préparation' ELSE 'À verser' END AS versement
-      FROM commandes c LEFT JOIN versements v ON v.id=c.versement_id WHERE c.restaurant_id=$1 AND c.statut IN ('livree','remise') AND to_char(c.cree_le AT TIME ZONE 'UTC','YYYY-MM-DD') BETWEEN $2 AND $3 ORDER BY c.cree_le LIMIT 20000`, [c.restaurant_id, req.query.du, req.query.au]);
+    return base.q(`SELECT * FROM (SELECT c.numero, c.cree_le AS "creeLe", c.mode, c.moyen_paiement AS "moyenPaiement", c.sous_total AS articles, 0 AS avance, c.commission, ${DU} AS net, CASE WHEN v.statut='verse' THEN 'Versé' WHEN v.id IS NOT NULL THEN 'En préparation' ELSE 'À verser' END AS versement
+      FROM commandes c LEFT JOIN versements v ON v.id=c.versement_id WHERE c.restaurant_id=$1 AND c.statut IN ('livree','remise') AND to_char(c.cree_le AT TIME ZONE 'UTC','YYYY-MM-DD') BETWEEN $2 AND $3
+      UNION ALL SELECT v.numero, v.prevue_le, 'reservation', v.moyen_paiement, 0, v.avance, 0, v.avance, CASE WHEN w.statut='verse' THEN 'Versé' WHEN w.id IS NOT NULL THEN 'En préparation' ELSE 'À verser' END
+      FROM reservations v LEFT JOIN versements w ON w.id=v.versement_id WHERE v.restaurant_id=$1 AND ${avanceDue('$4')} AND to_char(v.prevue_le AT TIME ZONE 'UTC','YYYY-MM-DD') BETWEEN $2 AND $3) x ORDER BY "creeLe" LIMIT 20000`, [c.restaurant_id, req.query.du, req.query.au, debutJour(ctx.maintenant())]);
   });
   const entier = (minimum: number, maximum: number) => ({ type: 'integer', minimum, maximum });
   const objet = (properties: object) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
@@ -236,10 +240,12 @@ export function routesEspaceRestaurant(app: FastifyInstance, ctx: Contexte) {
     const c = await exigerPro(ctx, req, R, 'finances'), id = c.restaurant_id;
     const [s] = await base.q(`SELECT coalesce(sum(c.sous_total),0)::int AS ventes, coalesce(sum(c.commission),0)::int AS commission, coalesce(sum(${DU}),0)::int AS du, count(*)::int AS nombre FROM commandes c WHERE c.restaurant_id=$1 AND c.statut IN ('livree','remise') AND c.versement_id IS NULL`, [id]);
     const [x] = await base.q(`SELECT coalesce(sum(l.montant),0)::int AS retenues FROM reclamations l JOIN commandes c ON c.id=l.commande_id WHERE c.restaurant_id=$1 AND l.a_charge='Restaurant' AND l.versement_id IS NULL`, [id]);
-    return { ...s, retenues: x.retenues, aVerser: s.du - x.retenues, taux: await reglage(base, 'commission_pourcent'),
+    const [v] = await base.q(`SELECT coalesce(sum(v.avance),0)::int AS avances FROM reservations v WHERE v.restaurant_id=$1 AND v.versement_id IS NULL AND ${avanceDue('$2')}`, [id, debutJour(ctx.maintenant())]);
+    return { ...s, retenues: x.retenues, avances: v.avances, aVerser: s.du + v.avances - x.retenues,
+      dernieresAvances: await base.q(`SELECT v.numero, v.prevue_le AS "prevueLe", v.statut, v.avance FROM reservations v WHERE v.restaurant_id=$1 AND ${avanceDue('$2')} ORDER BY v.prevue_le DESC LIMIT 20`, [id, debutJour(ctx.maintenant())]), taux: await reglage(base, 'commission_pourcent'),
       forfait: (await base.q('SELECT f.nom, f.prix, f.description FROM restaurants r JOIN forfaits f ON f.id=r.forfait_id WHERE r.id=$1', [id]))[0] ?? null, factures: await base.q('SELECT id, forfait, montant, mois, statut FROM factures WHERE restaurant_id=$1 ORDER BY mois DESC LIMIT 12', [id]),
       dernieres: await base.q(`SELECT c.numero, c.cree_le AS "creeLe", c.moyen_paiement AS "moyenPaiement", c.mode, c.sous_total AS articles, c.commission, ${DU} AS net FROM commandes c WHERE c.restaurant_id=$1 AND c.statut IN ('livree','remise') ORDER BY c.cree_le DESC LIMIT 20`, [id]),
-      versements: await base.q('SELECT id, montant, nombre, statut, cree_le AS "creeLe" FROM versements WHERE restaurant_id=$1 ORDER BY id DESC LIMIT 20', [id]) };
+      versements: await base.q('SELECT id, montant, nombre, avances, statut, cree_le AS "creeLe" FROM versements WHERE restaurant_id=$1 ORDER BY id DESC LIMIT 20', [id]) };
   });
 
   const equipe = async (id: number) => ({ membres: await base.q('SELECT id, nom, telephone, fonction, actif FROM comptes_pro WHERE restaurant_id=$1 OR id IN (SELECT compte_id FROM acces_restaurants WHERE restaurant_id=$1) ORDER BY id', [id]), journal: await base.q('SELECT acteur, action, objet, survenu_le AS "survenuLe" FROM journal WHERE restaurant_id=$1 ORDER BY id DESC LIMIT 25', [id]) });

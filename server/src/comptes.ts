@@ -11,7 +11,7 @@ const SESSION_JOURS = 60;
 export async function utilisateurCourant(ctx: Contexte, req: FastifyRequest): Promise<number | null> {
   const cle = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
   if (!cle) return null;
-  const [s] = await ctx.base.q<{ utilisateur_id: number }>('SELECT utilisateur_id FROM sessions WHERE empreinte=$1 AND expire_le > $2', [empreinte(cle), ctx.maintenant()]);
+  const [s] = await ctx.base.q<{ utilisateur_id: number }>('SELECT s.utilisateur_id FROM sessions s JOIN utilisateurs u ON u.id=s.utilisateur_id WHERE s.empreinte=$1 AND s.expire_le > $2 AND NOT u.suspendu', [empreinte(cle), ctx.maintenant()]);
   return s?.utilisateur_id ?? null;
 }
 export async function exigerCompte(ctx: Contexte, req: FastifyRequest): Promise<number> {
@@ -19,6 +19,8 @@ export async function exigerCompte(ctx: Contexte, req: FastifyRequest): Promise<
 }
 
 export async function envoyerCodeA(ctx: Contexte, telephone: string, usage: string) {
+  // Brancher ici le prestataire SMS ou WhatsApp.
+  if (!ctx.demo) refuser('L’envoi des codes par SMS n’est pas encore disponible.', 'sms', 503);
   const { base } = ctx;
   const t = ctx.maintenant();
   const [ancien] = await base.q<{ envoye_le: Date }>('SELECT envoye_le FROM codes_otp WHERE telephone=$1 AND usage=$2', [telephone, usage]);
@@ -27,8 +29,6 @@ export async function envoyerCodeA(ctx: Contexte, telephone: string, usage: stri
   await base.q(`INSERT INTO codes_otp (telephone,usage,empreinte,expire_le,envoye_le) VALUES ($1,$2,$3,$4,$5)
     ON CONFLICT (telephone,usage) DO UPDATE SET empreinte=$3, expire_le=$4, envoye_le=$5, essais=0`,
     [telephone, usage, empreinte(telephone + code), new Date(t.getTime() + 5 * 60_000), t]);
-  // Brancher ici le prestataire SMS ou WhatsApp.
-  if (!ctx.demo) throw new Error('Aucun prestataire SMS n’est configuré.');
   return { telephone, codeDemo: code };
 }
 export async function controlerCodeDe(ctx: Contexte, telephone: string, usage: string, code: string) {
@@ -64,28 +64,30 @@ export function routesComptes(app: FastifyInstance, ctx: Contexte) {
   app.post<{ Body: { telephone: string; code: string } }>('/comptes/verifier', { ...strict, ...corps({ telephone: texte(6, 25), code: texte(6, 6) }) }, async (req) => {
     const telephone = normaliserTelephone(req.body.telephone);
     await controlerCode(telephone, 'inscription', req.body.code);
-    const [u] = await base.q<{ id: number }>('UPDATE utilisateurs SET verifie=true WHERE telephone=$1 RETURNING id', [telephone]);
+    const [u] = await base.q<{ id: number }>('UPDATE utilisateurs SET verifie=true WHERE telephone=$1 AND NOT suspendu RETURNING id', [telephone]);
+    if (!u) return refuser('Ce compte est suspendu. Contactez Teranga Food.', 'suspendu', 403);
     return ouvrirSession(u.id);
   });
   app.post<{ Body: { telephone: string; motDePasse: string } }>('/connexion', { ...strict, ...corps({ telephone: texte(6, 25), motDePasse: texte(1, 100) }) }, async (req) => {
     const telephone = normaliserTelephone(req.body.telephone);
-    const [u] = await base.q<{ id: number; mot_de_passe: string; verifie: boolean }>('SELECT id, mot_de_passe, verifie FROM utilisateurs WHERE telephone=$1', [telephone]);
+    const [u] = await base.q<{ id: number; mot_de_passe: string; verifie: boolean; suspendu: boolean }>('SELECT id, mot_de_passe, verifie, suspendu FROM utilisateurs WHERE telephone=$1', [telephone]);
     const bon = await verifierMotDePasse(req.body.motDePasse, u?.mot_de_passe ?? `${'0'.repeat(32)}:${'0'.repeat(128)}`);
     if (!u || !bon) return refuser('Téléphone ou mot de passe incorrect.', 'identifiants', 401);
+    if (u.suspendu) return refuser('Ce compte est suspendu. Contactez Teranga Food.', 'suspendu', 403);
     if (!u.verifie) return refuser('Ce numéro n’est pas encore vérifié. Créez à nouveau votre compte pour recevoir un code.', 'non_verifie', 403);
     return ouvrirSession(u.id);
   });
   app.post<{ Body: { telephone: string; usage: Usage } }>('/codes', { ...strict, ...corps({ telephone: texte(6, 25), usage: { enum: ['inscription', 'mot_de_passe'] } }) }, async (req) => {
     const telephone = normaliserTelephone(req.body.telephone);
-    const [u] = await base.q<{ verifie: boolean }>('SELECT verifie FROM utilisateurs WHERE telephone=$1', [telephone]);
+    const [u] = await base.q<{ verifie: boolean; suspendu: boolean }>('SELECT verifie, suspendu FROM utilisateurs WHERE telephone=$1', [telephone]);
     // Même réponse si le compte n'existe pas, pour ne pas révéler les numéros inscrits.
-    if (!u || u.verifie !== (req.body.usage === 'mot_de_passe')) return { telephone };
+    if (!u || u.suspendu || u.verifie !== (req.body.usage === 'mot_de_passe')) return { telephone };
     return envoyerCode(telephone, req.body.usage);
   });
   app.post<{ Body: { telephone: string; code: string; motDePasse: string } }>('/mot-de-passe', { ...strict, ...corps({ telephone: texte(6, 25), code: texte(6, 6), motDePasse: texte(8, 100) }) }, async (req) => {
     const telephone = normaliserTelephone(req.body.telephone);
     await controlerCode(telephone, 'mot_de_passe', req.body.code);
-    const [u] = await base.q<{ id: number }>('UPDATE utilisateurs SET mot_de_passe=$2 WHERE telephone=$1 AND verifie RETURNING id', [telephone, await chiffrerMotDePasse(req.body.motDePasse)]);
+    const [u] = await base.q<{ id: number }>('UPDATE utilisateurs SET mot_de_passe=$2 WHERE telephone=$1 AND verifie AND NOT suspendu RETURNING id', [telephone, await chiffrerMotDePasse(req.body.motDePasse)]);
     if (!u) return refuser('Compte introuvable.');
     await base.q('DELETE FROM sessions WHERE utilisateur_id=$1', [u.id]);
     return ouvrirSession(u.id);

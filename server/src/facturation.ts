@@ -66,7 +66,9 @@ export function routesFacturation(app: FastifyInstance, ctx: Contexte) {
   const jour = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' };
   app.get<{ Querystring: { du: string; au: string } }>('/pro/admin/rapport', { schema: { querystring: { type: 'object', required: ['du', 'au'], properties: { du: jour, au: jour } } } }, async (req) => {
     await exigerPro(ctx, req, A, 'finances');
-    return base.q(`SELECT c.numero, c.cree_le AS "creeLe", r.nom AS restaurant, c.mode, c.commune, c.statut, c.moyen_paiement AS "moyenPaiement", c.statut_paiement AS "statutPaiement", c.sous_total AS articles, c.reduction, c.frais_livraison AS frais, c.total, c.commission, c.gain_livreur AS "gainLivreur", c.rembourse_partiel AS "remboursePartiel", c.livreur
-      FROM commandes c JOIN restaurants r ON r.id=c.restaurant_id WHERE to_char(c.cree_le AT TIME ZONE 'UTC','YYYY-MM-DD') BETWEEN $1 AND $2 ORDER BY c.cree_le LIMIT 20000`, [req.query.du, req.query.au]);
+    return base.q(`SELECT * FROM (SELECT c.numero, c.cree_le AS "creeLe", r.nom AS restaurant, c.mode, c.commune, c.statut, c.moyen_paiement AS "moyenPaiement", c.statut_paiement AS "statutPaiement", c.sous_total AS articles, c.reduction, c.frais_livraison AS frais, c.total, c.commission, c.gain_livreur AS "gainLivreur", c.rembourse_partiel AS "remboursePartiel", c.livreur
+      FROM commandes c JOIN restaurants r ON r.id=c.restaurant_id WHERE to_char(c.cree_le AT TIME ZONE 'UTC','YYYY-MM-DD') BETWEEN $1 AND $2
+      UNION ALL SELECT v.numero, v.cree_le, r.nom, 'reservation', NULL, v.statut, v.moyen_paiement, v.statut_paiement, 0, 0, 0, v.avance, 0, 0, 0, NULL
+      FROM reservations v JOIN restaurants r ON r.id=v.restaurant_id WHERE v.avance > 0 AND to_char(v.cree_le AT TIME ZONE 'UTC','YYYY-MM-DD') BETWEEN $1 AND $2) x ORDER BY "creeLe" LIMIT 20000`, [req.query.du, req.query.au]);
   });
 }

@@ -169,3 +169,12 @@ CREATE TABLE IF NOT EXISTS forfaits (id SERIAL PRIMARY KEY, nom TEXT NOT NULL UN
 ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS forfait_id INT REFERENCES forfaits(id);
 CREATE TABLE IF NOT EXISTS factures (
   id SERIAL PRIMARY KEY, restaurant_id INT NOT NULL REFERENCES restaurants(id), forfait TEXT NOT NULL, montant INT NOT NULL, mois TEXT NOT NULL, statut TEXT NOT NULL DEFAULT 'due', UNIQUE (restaurant_id, mois));
+
+-- Suspension d'un client, distincte de la vérification du téléphone
+ALTER TABLE utilisateurs ADD COLUMN IF NOT EXISTS suspendu BOOLEAN NOT NULL DEFAULT false;
+-- Avant, suspendre remettait « verifie » à false. Un client qui a déjà servi son compte a forcément été vérifié.
+UPDATE utilisateurs u SET suspendu=true, verifie=true WHERE NOT verifie AND NOT supprime AND (EXISTS (SELECT 1 FROM commandes WHERE utilisateur_id=u.id) OR EXISTS (SELECT 1 FROM reservations WHERE utilisateur_id=u.id) OR EXISTS (SELECT 1 FROM adresses WHERE utilisateur_id=u.id));
+
+-- Avances de réservation comprises dans les versements aux restaurants
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS versement_id INT REFERENCES versements(id);
+ALTER TABLE versements ADD COLUMN IF NOT EXISTS avances INT NOT NULL DEFAULT 0;

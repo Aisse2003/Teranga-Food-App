@@ -53,7 +53,7 @@ http://localhost:4000 affiche une page qui les regroupe, utile pour envoyer un s
 - API : `cd server`, `npm run dev`. Tests : `npm test`.
 - Restaurant et administration : `cd web`, `npm install`, puis `npm run restaurant` ou `npm run admin`. Publier dans le serveur : `npm run build`.
 - Applications mobiles : `cd mobile`, `npm install`, puis `npm run client` ou `npm run livreur`. Publier les versions web : `npm run sites`.
-- Base PostgreSQL : renseignez `DATABASE_URL`. Sans elle, une base intégrée est créée dans `server/donnees-v3`.
+- Base PostgreSQL : renseignez `DATABASE_URL`. Sans elle, une base intégrée est créée dans `server/donnees-v3` pour la démonstration, `server/donnees-reelles` sinon.
 
 ## Règles à valider par ATAABA Expertise
 
@@ -62,6 +62,7 @@ Elles fonctionnent, mais ce sont des choix provisoires :
 - Remplacement d'un plat : le client ne paie jamais plus que le plat commandé. S'il refuse, le plat est retiré et remboursé.
 - Preuve par photo : acceptée seulement si la commande est déjà payée. Se désactive dans Administration > Rôles et réglages.
 - Une table réservée reste prise deux heures.
+- Avance de réservation : versée au restaurant, sans commission, quand le client est venu, absent, ou a annulé trop tard. Remboursée au client dans les autres cas.
 - Commission, gains des livreurs, plafond d'espèces et prix des abonnements : chapitre 14 du cahier des charges.
 
 ## Ce qui est simulé ou absent
@@ -72,6 +73,14 @@ Elles fonctionnent, mais ce sont des choix provisoires :
 - Le guidage pas à pas du livreur s'ouvre dans Google Maps.
 - Position et appareil photo dans le navigateur : disponibles sur `localhost` ou en `https`, pas sur une adresse `http://192.168...`.
 - Avant une mise en ligne : désactiver le mode démonstration, brancher les prestataires, faire rédiger les textes légaux, faire un audit de sécurité.
+
+## Installer hors démonstration
+
+1. Dans `server/.env`, mettez `MODE_DEMO=false` et renseignez `ORIGINES_WEB`. La base doit être vide : le serveur refuse une base qui contient les comptes de démonstration.
+2. Créez le premier administrateur, serveur arrêté : `npm run admin -- "Prénom Nom" "77 123 45 67"`. Le mot de passe s'affiche une seule fois.
+3. Lancez `npm start`, puis ouvrez `/admin/`.
+
+Les réglages, catégories et questions fréquentes de départ sont créés automatiquement. Il reste à brancher un prestataire SMS dans `server/src/comptes.ts` (`envoyerCodeA`) : sans lui, clients, restaurants et livreurs ne peuvent pas s'inscrire.
 
 ## Logos des opérateurs de paiement
 

@@ -49,6 +49,7 @@ export function routesSalle(app: FastifyInstance, ctx: Contexte) {
       const [v] = await tx.q('SELECT * FROM reservations WHERE id=$1 AND restaurant_id=$2 FOR UPDATE', [req.params.id, c.restaurant_id]);
       if (!v) refuser('Réservation introuvable.', 'introuvable', 404);
       if (!DEPUIS[s].includes(v.statut)) refuser('Cette réservation a déjà changé.', 'etape', 409);
+      if (s === 'annulee' && v.versement_id) refuser('L’avance de cette réservation vous a déjà été versée.', 'verse', 409);
       if (['honoree', 'absente'].includes(s) && new Date(v.prevue_le).getTime() >= debutJour(ctx.maintenant()).getTime() + 86_400_000) refuser('Vous pourrez noter l’arrivée le jour prévu.', 'trop_tot', 409);
       if (tableId && s === 'confirmee') await verifierTable(tx, c.restaurant_id, tableId, v.personnes, new Date(v.prevue_le), v.id);
       await tx.q(`UPDATE reservations SET statut=$2, proposition=$3, table_id=coalesce($4, table_id), statut_paiement=CASE WHEN $5 AND statut_paiement='paye' THEN 'rembourse' ELSE statut_paiement END WHERE id=$1`, [v.id, s, autre, s === 'confirmee' ? tableId ?? null : null, ['refusee', 'annulee'].includes(s)]);
