@@ -1,0 +1,10 @@
+/server/node_modules/
+/mobile/node_modules/
+/web/node_modules/
+.env
+.expo/
+dist/
+/server/donnees*/
+*.log
+Thumbs.db
+.DS_Store

@@ -1,0 +1,9 @@
+Logos officiels des opérateurs de paiement.
+
+Déposez ici les fichiers reçus de vos partenaires, avec exactement ces noms :
+  wave.png
+  orange-money.png
+  carte.png
+Format conseillé : carré, fond uni, 200 x 200 pixels.
+Ils remplacent les pictogrammes dans l'application client après actualisation de la page.
+Demandez l'autorisation et les règles d'usage du logo à chaque opérateur.

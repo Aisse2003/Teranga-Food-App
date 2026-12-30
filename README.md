@@ -1,0 +1,82 @@
+# Teranga Food
+
+Plateforme de découverte, de réservation, de commande et de livraison de repas à Dakar.
+
+## Lancer la démonstration sous Windows
+
+1. Installez Node.js 22 ou plus récent : https://nodejs.org
+2. Double-cliquez sur `DEMARRER.bat`. La première fois, l'installation prend une à deux minutes.
+3. Les quatre applications s'ouvrent, chacune dans sa fenêtre. Si vous en fermez une, rouvrez-la avec `1-CLIENT.bat`, `2-RESTAURANT.bat`, `3-LIVREUR.bat` ou `4-ADMINISTRATION.bat`.
+
+Sur Mac ou Linux, ou dans un terminal : `cd server`, `npm install`, puis `npm run dev`.
+
+`REMETTRE-A-ZERO.bat` efface vos essais et recrée une semaine d'activité fictive. À faire le matin d'une présentation.
+
+## Comptes de démonstration
+
+Ils s'affichent sur chaque écran de connexion. Mot de passe commun : `demo1234`
+
+| Espace | Compte | Téléphone |
+|---|---|---|
+| Client | Aïssatou Diop | 77 000 04 00 |
+| Restaurant | Awa Ndiaye, gérante de La Marmite d'Awa | 77 000 01 00 |
+| Restaurant | Khady Sow, commandes | 77 000 01 01 |
+| Restaurant | Modou Fall, Dibiterie Baobab Rouge | 77 000 01 10 |
+| Livreur | Moussa Sarr | 77 000 02 00 |
+| Livreur | Ousmane Thiam | 77 000 02 01 |
+| Administration | Mariama Bâ, administratrice | 77 000 03 00 |
+| Administration | Serigne Gueye, finances | 77 000 03 01 |
+
+## Dossiers
+
+- `server` : API Node.js (Fastify) et base PostgreSQL. Sert aussi les sites déjà construits (`server/sites`) et les photos.
+- `mobile` : applications client et livreur, React Native (Expo).
+- `web` : sites React indépendants. `restaurant` et `admin` sont construits séparément : le code de l'administration n'est jamais envoyé aux restaurants. `commun` contient les composants partagés, `carte` la carte, `accueil` la page de démonstration.
+
+## Une icône par application
+
+Double-cliquez une fois sur `INSTALLER-LES-ICONES.bat`. Quatre icônes apparaissent sur le Bureau et dans le menu Démarrer. Chacune démarre la plateforme si besoin, puis ouvre son application. Si vous déplacez le dossier, relancez ce fichier. Pour tout arrêter, fermez la fenêtre noire réduite dans la barre des tâches.
+
+## Adresses
+
+| Application | Adresse |
+|---|---|
+| Client | http://localhost:4000/client/ |
+| Livreur | http://localhost:4000/livreur/ |
+| Restaurant | http://localhost:4000/restaurant/ |
+| Administration | http://localhost:4000/admin/ |
+
+http://localhost:4000 affiche une page qui les regroupe, utile pour envoyer un seul lien. Elle disparaît hors du mode démonstration : cette adresse ouvre alors l'application client.
+
+## Modifier le code
+
+- API : `cd server`, `npm run dev`. Tests : `npm test`.
+- Restaurant et administration : `cd web`, `npm install`, puis `npm run restaurant` ou `npm run admin`. Publier dans le serveur : `npm run build`.
+- Applications mobiles : `cd mobile`, `npm install`, puis `npm run client` ou `npm run livreur`. Publier les versions web : `npm run sites`.
+- Base PostgreSQL : renseignez `DATABASE_URL`. Sans elle, une base intégrée est créée dans `server/donnees-v3`.
+
+## Règles à valider par ATAABA Expertise
+
+Elles fonctionnent, mais ce sont des choix provisoires :
+
+- Remplacement d'un plat : le client ne paie jamais plus que le plat commandé. S'il refuse, le plat est retiré et remboursé.
+- Preuve par photo : acceptée seulement si la commande est déjà payée. Se désactive dans Administration > Rôles et réglages.
+- Une table réservée reste prise deux heures.
+- Commission, gains des livreurs, plafond d'espèces et prix des abonnements : chapitre 14 du cahier des charges.
+
+## Ce qui est simulé ou absent
+
+- Paiements Wave, Orange Money et carte, remboursements, versements et abonnements : simulés, aucun argent ne circule.
+- SMS : le code s'affiche à l'écran. Notifications sur le téléphone : absentes, les annonces s'affichent dans l'application.
+- Carte : OpenStreetMap, avec Internet. Ses serveurs gratuits conviennent à la démonstration, sans garantie de service. Pour l'ouverture au public, prenez un prestataire et renseignez `CARTE_URL` (adresse des images `{z}/{x}/{y}`) et `CARTE_MENTION` (mention légale) dans `server/.env`. Sans Internet, un plan dessiné s'affiche.
+- Le guidage pas à pas du livreur s'ouvre dans Google Maps.
+- Position et appareil photo dans le navigateur : disponibles sur `localhost` ou en `https`, pas sur une adresse `http://192.168...`.
+- Avant une mise en ligne : désactiver le mode démonstration, brancher les prestataires, faire rédiger les textes légaux, faire un audit de sécurité.
+
+## Logos des opérateurs de paiement
+
+L'application affiche des pictogrammes neutres. Pour mettre les logos officiels, déposez `wave.png`, `orange-money.png` et `carte.png` dans `server/photos/operateurs`, avec l'accord de chaque opérateur. Le paiement se branche dans `mobile/src/operateurs.tsx` (demande) et `server/src/commandes.ts` (vérification).
+
+## Photos
+
+Wikimedia Commons, licences libres, recadrées. Auteurs et licences : `server/photos/credits.json` et page « Crédits photos ». Les licences CC BY-SA demandent de garder ces mentions.
