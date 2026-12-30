@@ -1,8 +1,10 @@
+import { router } from 'expo-router';
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
-import { Image, Modal, Pressable, View } from 'react-native';
+import { Image, Linking, Modal, Platform, Pressable, View } from 'react-native';
 import { SERVEUR, useDonnees } from './api';
 import { francs } from './format';
 import { C } from './theme';
+import type { PaiementEnCours } from './types';
 import { Bouton, Champ, Icone, Note, s, T, type NomIcone } from './ui';
 
 interface Moyen { nom: string; detail: string; icone: NomIcone; fond: string; logo?: string }
@@ -19,10 +21,22 @@ function Vignette({ moyen, logos, taille = 44 }: { moyen: Moyen; logos: string[]
 }
 const useLogos = () => useDonnees<string[]>('/operateurs').donnees ?? [];
 
-export function ChoixMoyen({ valeur, changer, sans }: { valeur: string; changer: (v: string) => void; sans?: string }) {
+/** simule : démonstration. en_ligne : page du prestataire. especes : aucun prestataire branché. Vide tant que le serveur n'a pas répondu. */
+export const useModePaiement = () => useDonnees<{ paiement: 'simule' | 'en_ligne' | 'especes' }>('/sante').donnees?.paiement;
+type AOuvrir = Pick<PaiementEnCours, 'reference' | 'adresse'>;
+/** Le serveur répond par une page de paiement au lieu de la commande quand il faut payer d'abord. */
+export const estAPayer = (r: object): r is { paiement: AOuvrir } => 'paiement' in r;
+/** Sur le Web, la page de paiement remplace l'application puis y ramène. Sur téléphone, elle s'ouvre à côté et l'application attend. */
+export function allerPayer({ reference, adresse }: AOuvrir) {
+  if (Platform.OS === 'web' && adresse) return window.location.assign(adresse);
+  router.replace(`/payer/${reference}`);
+  if (adresse) Linking.openURL(adresse).catch(() => {}); // le bouton de l'écran d'attente permet de réessayer
+}
+
+export function ChoixMoyen({ valeur, changer, sans, seul }: { valeur: string; changer: (v: string) => void; sans?: string; seul?: string }) {
   const logos = useLogos();
   return (
-    <View accessibilityRole="radiogroup" style={{ gap: 10 }}>{MOYENS.filter((m) => m.nom !== sans).map((m) => { const on = m.nom === valeur; return (
+    <View accessibilityRole="radiogroup" style={{ gap: 10 }}>{MOYENS.filter((m) => m.nom !== sans && (!seul || m.nom === seul)).map((m) => { const on = m.nom === valeur; return (
       <Pressable key={m.nom} accessibilityRole="radio" accessibilityLabel={m.nom} accessibilityState={{ checked: on }} onPress={() => changer(m.nom)} style={[s.ligne, { gap: 14, minHeight: 68, paddingHorizontal: 12, borderRadius: 16, borderWidth: 2, borderColor: on ? C.bordeaux : '#D9CCC7', backgroundColor: on ? C.sable : C.blanc }]}>
         <Vignette moyen={m} logos={logos} /><View style={{ flex: 1 }}><T g="gras">{m.nom}</T><T g="aide">{m.detail}</T></View><View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: on ? 7 : 2, borderColor: on ? C.bordeaux : C.bord }} />
       </Pressable>); })}</View>
@@ -31,7 +45,7 @@ export function ChoixMoyen({ valeur, changer, sans }: { valeur: string; changer:
 
 interface Demande { moyen: string; montant: number; telephone: string }
 const Contexte = createContext<(d: Demande) => Promise<boolean>>(null!);
-/** Demande le paiement et répond true s'il est validé. À remplacer par l'appel au prestataire réel. */
+/** Démonstration seulement : joue le prestataire, et répond true si le paiement est « validé ». */
 export const usePaiement = () => useContext(Contexte);
 export function FournisseurPaiement({ children }: { children: ReactNode }) {
   const [d, setD] = useState<Demande | null>(null), [numero, setNumero] = useState(''), [envoye, setEnvoye] = useState(false), reponse = useRef<(v: boolean) => void>(() => {});

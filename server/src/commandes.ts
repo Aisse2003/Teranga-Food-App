@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { enregistrerImage } from './pro.ts';
 import type { Requetes } from './db.ts';
 import { exigerCompte, utilisateurCourant } from './comptes.ts';
+import { demanderPaiement, RESTE_DU, surPaiement } from './paiements.ts';
 import { accepteMaintenant, estOuvert, km, refuser, reglage, type Contexte } from './outils.ts';
 
 export const MOYENS = ['Wave', 'Orange Money', 'Carte bancaire', 'Espèces'] as const;
@@ -71,6 +72,37 @@ export async function interrompre(r: Requetes, id: number, statut: 'refusee' | '
   await changerStatut(r, id, statut, auteur, quand);
 }
 
+type Panier = Omit<Demande, 'commune'> & { cle: string; adresseId?: number; creneau?: string; moyenPaiement: string; totalAffiche: number };
+/** Tout ce qu'il faut pour enregistrer la commande plus tard, au prix et à l'adresse vus par le client. */
+async function preparer(tx: Requetes, compte: number, b: Panier, t: Date) {
+  const [adresse] = b.mode === 'livraison' && b.adresseId ? await tx.q('SELECT * FROM adresses WHERE id=$1 AND utilisateur_id=$2', [b.adresseId, compte]) : [];
+  const devis = await chiffrer(tx, { ...b, commune: adresse?.commune }, compte, b.creneau && !isNaN(Date.parse(b.creneau)) ? new Date(b.creneau) : t);
+  if (devis.empechement) refuser(devis.empechement, 'livraison');
+  if (b.codePromo && devis.messagePromo) refuser(devis.messagePromo, 'promo');
+  if (devis.total !== b.totalAffiche) refuser(`Le total a changé : ${devis.total.toLocaleString('fr-FR')} F. Vérifiez votre panier.`, 'total', 409);
+  const creneau = b.creneau ? new Date(b.creneau) : null;
+  if (creneau && (isNaN(creneau.getTime()) || creneau.getTime() < t.getTime() + 30 * 60_000 || creneau.getTime() > t.getTime() + 2 * 86_400_000 || !(await estOuvert(tx, b.restaurantId, creneau)))) refuser('Ce créneau n’est plus disponible.', 'creneau');
+  if (!creneau && !(await accepteMaintenant(tx, b.restaurantId, t))) refuser('Le restaurant est fermé. Choisissez un créneau.', 'ferme');
+  const { restaurant: _, lignes, sousTotal, reduction, frais, total, codePromo, delai } = devis;
+  return { cle: b.cle, restaurantId: b.restaurantId, mode: b.mode, moyenPaiement: b.moyenPaiement, adresse: adresse ? `${adresse.libelle}, ${adresse.commune}. ${adresse.repere}` : null, commune: adresse?.commune ?? null, latitude: adresse?.latitude ?? null, longitude: adresse?.longitude ?? null, creneau: creneau?.toISOString() ?? null, lignes, sousTotal, reduction, frais, total, codePromo, delai };
+}
+async function enregistrer(tx: Requetes, compte: number, p: Awaited<ReturnType<typeof preparer>>, statutPaiement: 'paye' | 'a_encaisser', t: Date) {
+  const [c] = await tx.q<{ id: number }>(`INSERT INTO commandes (numero,cle,utilisateur_id,restaurant_id,mode,statut,adresse,commune,creneau,sous_total,reduction,frais_livraison,total,code_promo,moyen_paiement,statut_paiement,code_remise,arrivee_prevue,cree_le,latitude,longitude)
+    VALUES ('TF-' || nextval('numero_commande'),$1,$2,$3,$4,'en_attente',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
+    [p.cle, compte, p.restaurantId, p.mode, p.adresse, p.commune, p.creneau, p.sousTotal, p.reduction, p.frais, p.total, p.codePromo, p.moyenPaiement, statutPaiement, String(randomInt(0, 10_000)).padStart(4, '0'), p.creneau ?? new Date(t.getTime() + p.delai * 60_000), t, p.latitude, p.longitude]);
+  for (const l of p.lignes) await tx.q('INSERT INTO lignes_commande (commande_id,plat_id,nom,options,option_ids,remarque,prix_unitaire,quantite) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [c.id, l.platId, l.nom, l.options, l.optionIds, l.remarque, l.prixUnitaire, l.quantite]);
+  await tx.q(`INSERT INTO evenements_commande (commande_id,statut,auteur,survenu_le) VALUES ($1,'en_attente','client',$2)`, [c.id, t]);
+  return c.id;
+}
+/** L'argent est arrivé. On ne crée la commande que si le restaurant peut encore y répondre ; un simple retard en cuisine reste son choix. */
+surPaiement('commande', async (tx, compte, p, t) => {
+  if ((await tx.q('SELECT 1 FROM commandes WHERE utilisateur_id=$1 AND cle=$2', [compte, p.cle])).length) return 'Commande déjà payée';
+  if (!(await tx.q('SELECT 1 FROM restaurants WHERE id=$1 AND actif', [p.restaurantId])).length) return 'Restaurant fermé entre-temps';
+  if (p.creneau && new Date(p.creneau) <= t) return 'Créneau dépassé';
+  if (p.codePromo && (await tx.q(`SELECT 1 FROM codes_promo WHERE code=$1 AND premiere_commande AND EXISTS (SELECT 1 FROM commandes WHERE utilisateur_id=$2 AND statut NOT IN ('refusee','annulee'))`, [p.codePromo, compte])).length) return 'Code promo de première commande déjà utilisé';
+  return enregistrer(tx, compte, p, 'paye', t);
+});
+
 export function routesCommandes(app: FastifyInstance, ctx: Contexte) {
   const { base } = ctx;
   const idParam = { params: { type: 'object', properties: { id: { type: 'integer' } } } };
@@ -80,31 +112,20 @@ export function routesCommandes(app: FastifyInstance, ctx: Contexte) {
     return { ...devis, ouvert: await accepteMaintenant(base, restaurant.id, ctx.maintenant()) };
   });
 
-  type Creation = Omit<Demande, 'commune'> & { cle: string; adresseId?: number; creneau?: string; moyenPaiement: string; totalAffiche: number };
-  app.post<{ Body: Creation }>('/commandes', { schema: { body: { type: 'object', additionalProperties: false, required: ['cle', 'restaurantId', 'mode', 'lignes', 'moyenPaiement', 'totalAffiche'], properties: { ...communs, cle: { type: 'string', minLength: 8, maxLength: 64 }, adresseId: { type: 'integer' }, creneau: { type: 'string', maxLength: 40 }, moyenPaiement: { enum: MOYENS }, totalAffiche: { type: 'integer' } } } } }, async (req, rep) => {
+  app.post<{ Body: Panier }>('/commandes', { schema: { body: { type: 'object', additionalProperties: false, required: ['cle', 'restaurantId', 'mode', 'lignes', 'moyenPaiement', 'totalAffiche'], properties: { ...communs, cle: { type: 'string', minLength: 8, maxLength: 64 }, adresseId: { type: 'integer' }, creneau: { type: 'string', maxLength: 40 }, moyenPaiement: { enum: MOYENS }, totalAffiche: { type: 'integer' } } } } }, async (req, rep) => {
     const compte = await exigerCompte(ctx, req), b = req.body, t = ctx.maintenant();
+    // Payer d'abord : la commande est créée quand DEXPAY confirme. En démonstration, le paiement est simulé.
+    if (!ctx.demo && b.moyenPaiement !== 'Espèces') {
+      const [deja] = await base.q<{ id: number }>('SELECT id FROM commandes WHERE utilisateur_id=$1 AND cle=$2', [compte, b.cle]);
+      if (deja) return lire(deja.id, compte);
+      rep.code(202);
+      return demanderPaiement(ctx, { utilisateurId: compte, nature: 'commande', cle: b.cle, objet: 'Commande Teranga Food', preparer: async (tx) => { const contenu = await preparer(tx, compte, b, t); return { contenu, montant: contenu.total, moyen: b.moyenPaiement }; } });
+    }
     const id = await base.transaction(async (tx) => {
       // Verrou sur le compte : deux appuis simultanés ne créent qu'une commande et n'utilisent qu'une fois le code promo.
       await tx.q('SELECT id FROM utilisateurs WHERE id=$1 FOR UPDATE', [compte]);
       const [deja] = await tx.q<{ id: number }>('SELECT id FROM commandes WHERE utilisateur_id=$1 AND cle=$2', [compte, b.cle]);
-      if (deja) return deja.id;
-      const [adresse] = b.mode === 'livraison' && b.adresseId ? await tx.q('SELECT * FROM adresses WHERE id=$1 AND utilisateur_id=$2', [b.adresseId, compte]) : [];
-      const devis = await chiffrer(tx, { ...b, commune: adresse?.commune }, compte, b.creneau && !isNaN(Date.parse(b.creneau)) ? new Date(b.creneau) : t);
-      if (devis.empechement) refuser(devis.empechement, 'livraison');
-      if (b.codePromo && devis.messagePromo) refuser(devis.messagePromo, 'promo');
-      if (devis.total !== b.totalAffiche) refuser(`Le total a changé : ${devis.total.toLocaleString('fr-FR')} F. Vérifiez votre panier.`, 'total', 409);
-      const creneau = b.creneau ? new Date(b.creneau) : null;
-      if (creneau && (isNaN(creneau.getTime()) || creneau.getTime() < t.getTime() + 30 * 60_000 || creneau.getTime() > t.getTime() + 2 * 86_400_000 || !(await estOuvert(tx, b.restaurantId, creneau)))) refuser('Ce créneau n’est plus disponible.', 'creneau');
-      if (!creneau && !(await accepteMaintenant(tx, b.restaurantId, t))) refuser('Le restaurant est fermé. Choisissez un créneau.', 'ferme');
-      // Paiement simulé : brancher ici Wave, Orange Money et la carte. Rien n'est débité dans cette version.
-      if (!ctx.demo && b.moyenPaiement !== 'Espèces') refuser('Ce moyen de paiement n’est pas encore disponible.', 'paiement', 503);
-      const [c] = await tx.q<{ id: number }>(`INSERT INTO commandes (numero,cle,utilisateur_id,restaurant_id,mode,statut,adresse,commune,creneau,sous_total,reduction,frais_livraison,total,code_promo,moyen_paiement,statut_paiement,code_remise,arrivee_prevue,cree_le,latitude,longitude)
-        VALUES ('TF-' || nextval('numero_commande'),$1,$2,$3,$4,'en_attente',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
-        [b.cle, compte, b.restaurantId, b.mode, adresse ? `${adresse.libelle}, ${adresse.commune}. ${adresse.repere}` : null, adresse?.commune ?? null, creneau, devis.sousTotal, devis.reduction, devis.frais, devis.total, devis.codePromo, b.moyenPaiement,
-          b.moyenPaiement === 'Espèces' ? 'a_encaisser' : 'paye', String(randomInt(0, 10_000)).padStart(4, '0'), creneau ?? new Date(t.getTime() + devis.delai * 60_000), t, adresse?.latitude ?? null, adresse?.longitude ?? null]);
-      for (const l of devis.lignes) await tx.q('INSERT INTO lignes_commande (commande_id,plat_id,nom,options,option_ids,remarque,prix_unitaire,quantite) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [c.id, l.platId, l.nom, l.options, l.optionIds, l.remarque, l.prixUnitaire, l.quantite]);
-      await tx.q(`INSERT INTO evenements_commande (commande_id,statut,auteur,survenu_le) VALUES ($1,'en_attente','client',$2)`, [c.id, t]);
-      return c.id;
+      return deja?.id ?? enregistrer(tx, compte, await preparer(tx, compte, b, t), b.moyenPaiement === 'Espèces' ? 'a_encaisser' : 'paye', t);
     });
     rep.code(201);
     return lire(id, compte);
@@ -114,11 +135,13 @@ export function routesCommandes(app: FastifyInstance, ctx: Contexte) {
     const [c] = await base.q(`SELECT c.*, r.nom AS restaurant, r.illustration, r.latitude AS r_lat, r.longitude AS r_lng, r.adresse AS adresse_restaurant, a.commande_id IS NOT NULL AS avis_donne, l.latitude AS pos_lat, l.longitude AS pos_lng, l.position_le FROM commandes c JOIN restaurants r ON r.id=c.restaurant_id LEFT JOIN avis a ON a.commande_id=c.id LEFT JOIN livreurs l ON l.compte_id=c.livreur_id WHERE c.id=$1 AND c.utilisateur_id=$2`, [id, compte]);
     if (!c) return refuser('Commande introuvable.', 'introuvable', 404);
     const lignes = await base.q('SELECT plat_id AS "platId", nom, options, option_ids AS "optionIds", remarque, prix_unitaire AS "prixUnitaire", quantite FROM lignes_commande WHERE commande_id=$1 ORDER BY id', [id]);
+    // Un remboursement est décidé tout de suite, mais versé à la main quand le paiement est réel.
+    const [aRendre] = await base.q<{ n: number }>(`SELECT ${RESTE_DU} AS n FROM paiements p WHERE p.commande_id=$1`, [id]);
     const evenements = await base.q('SELECT statut, survenu_le AS "survenuLe" FROM evenements_commande WHERE commande_id=$1 ORDER BY id', [id]);
     const [remplacement] = FINIS.includes(c.statut) ? [] : await base.q(`SELECT r.id, r.ancien, r.nom, r.prix, l.prix_unitaire AS "ancienPrix", l.quantite, p.illustration FROM remplacements r JOIN lignes_commande l ON l.id=r.ligne_id JOIN plats p ON p.id=r.plat_id WHERE r.commande_id=$1 AND r.statut='propose'`, [id]);
     // La position du livreur n'est partagée que pendant la livraison, et seulement si elle est récente.
     const suivi = c.statut === 'en_livraison' && c.pos_lat != null && ctx.maintenant().getTime() - new Date(c.position_le).getTime() < 5 * 60_000 ? { latitude: c.pos_lat, longitude: c.pos_lng, le: c.position_le, distance: c.latitude != null ? km(c.pos_lat, c.pos_lng, c.latitude, c.longitude) : null } : null;
-    return { ...resumer(c), remplacement: remplacement ?? null, suivi, latitude: c.latitude, longitude: c.longitude, latitudeRestaurant: c.r_lat, longitudeRestaurant: c.r_lng, preuve: c.preuve, remboursePartiel: c.rembourse_partiel, adresse: c.adresse, adresseRestaurant: c.adresse_restaurant, creneau: c.creneau, sousTotal: c.sous_total, reduction: c.reduction, frais: c.frais_livraison, codePromo: c.code_promo, codeRemise: c.code_remise, livreur: c.livreur, arriveePrevue: c.arrivee_prevue, avisDonne: c.avis_donne, lignes, evenements };
+    return { ...resumer(c), remplacement: remplacement ?? null, suivi, latitude: c.latitude, longitude: c.longitude, latitudeRestaurant: c.r_lat, longitudeRestaurant: c.r_lng, preuve: c.preuve, remboursePartiel: c.rembourse_partiel, aRembourser: aRendre?.n ?? 0, adresse: c.adresse, adresseRestaurant: c.adresse_restaurant, creneau: c.creneau, sousTotal: c.sous_total, reduction: c.reduction, frais: c.frais_livraison, codePromo: c.code_promo, codeRemise: c.code_remise, livreur: c.livreur, arriveePrevue: c.arrivee_prevue, avisDonne: c.avis_donne, lignes, evenements };
   }
   const resumer = (c: any) => ({ id: c.id, numero: c.numero, restaurantId: c.restaurant_id, restaurant: c.restaurant, illustration: c.illustration, mode: c.mode, statut: c.statut, fini: FINIS.includes(c.statut), motif: c.motif, total: c.total, moyenPaiement: c.moyen_paiement, statutPaiement: c.statut_paiement, articles: c.articles, creeLe: c.cree_le });
 

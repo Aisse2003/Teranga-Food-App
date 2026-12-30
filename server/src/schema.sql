@@ -178,3 +178,13 @@ UPDATE utilisateurs u SET suspendu=true, verifie=true WHERE NOT verifie AND NOT 
 -- Avances de réservation comprises dans les versements aux restaurants
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS versement_id INT REFERENCES versements(id);
 ALTER TABLE versements ADD COLUMN IF NOT EXISTS avances INT NOT NULL DEFAULT 0;
+
+-- Paiements en ligne (DEXPAY). La commande ou la réservation n'est créée qu'une fois l'argent reçu, à partir de « contenu ».
+CREATE TABLE IF NOT EXISTS paiements (
+  reference TEXT PRIMARY KEY, utilisateur_id INT NOT NULL REFERENCES utilisateurs(id), nature TEXT NOT NULL CHECK (nature IN ('commande','reservation')), cle TEXT NOT NULL,
+  montant INT NOT NULL CHECK (montant > 0), moyen TEXT NOT NULL, contenu JSONB NOT NULL, statut TEXT NOT NULL CHECK (statut IN ('en_attente','paye','echoue')), adresse TEXT, motif TEXT,
+  commande_id INT REFERENCES commandes(id), reservation_id INT REFERENCES reservations(id), expire_le TIMESTAMPTZ NOT NULL, paye_le TIMESTAMPTZ, cree_le TIMESTAMPTZ NOT NULL);
+CREATE INDEX IF NOT EXISTS paiements_client ON paiements (utilisateur_id, nature, cle);
+CREATE TABLE IF NOT EXISTS remboursements_faits (
+  id SERIAL PRIMARY KEY, reference TEXT NOT NULL REFERENCES paiements(reference), montant INT NOT NULL CHECK (montant > 0), note TEXT NOT NULL,
+  fait_par INT NOT NULL REFERENCES comptes_pro(id), fait_le TIMESTAMPTZ NOT NULL);

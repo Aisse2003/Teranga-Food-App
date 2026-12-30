@@ -1,13 +1,16 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { Requetes, Base } from './db.ts';
+import type { Dexpay } from './dexpay.ts';
 
 export class ErreurMetier extends Error {
   constructor(public statut: number, message: string, public code = 'erreur') { super(message); }
 }
 export const refuser = (message: string, code?: string, statut = 400): never => { throw new ErreurMetier(statut, message, code); };
 
-export interface Contexte { base: Base; demo: boolean; maintenant: () => Date; }
+export interface Contexte { base: Base; demo: boolean; maintenant: () => Date;
+  /** Absent : paiements simulés en démonstration, espèces seulement sinon. */
+  dexpay?: Dexpay | null; }
 
 export const empreinte = (texte: string) => createHash('sha256').update(texte).digest('hex');
 export const jeton = () => randomBytes(32).toString('base64url');
