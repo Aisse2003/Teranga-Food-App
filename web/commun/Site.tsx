@@ -6,11 +6,12 @@ import './style.css';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, role, session, surExpiration, useApi } from './api';
+import { ChoixCommune } from './lieux';
 import { Bouton, Champ, Erreur } from './ui';
 
 const BASE = import.meta.env.BASE_URL;
 function Connexion({ entrer }: { entrer: () => void }) {
-  const [erreur, setErreur] = useState(''), [neuf, setNeuf] = useState(role === 'restaurant' && location.search === '?inscription'), [sms, setSms] = useState<{ telephone: string; email?: string; codeDemo?: string } | null>(null), [double, setDouble] = useState<{ telephone: string; motDePasse: string } | null>(null), sante = useApi('/sante'), cuisines = useApi('/categories'), communes = useApi<string[]>('/communes');
+  const [erreur, setErreur] = useState(''), [neuf, setNeuf] = useState(role === 'restaurant' && location.search === '?inscription'), [sms, setSms] = useState<{ telephone: string; email?: string; codeDemo?: string } | null>(null), [double, setDouble] = useState<{ telephone: string; motDePasse: string } | null>(null), sante = useApi('/sante'), cuisines = useApi('/categories');
   const ouvrir = (r: any) => { session.ecrire(r.jeton); entrer(); };
   const essayer = async (f: () => Promise<void>) => { setErreur(''); try { await f(); } catch (e: any) { setErreur(e.message); } };
   const connecter = (c: { telephone: string; motDePasse: string }, code?: string) => essayer(async () => { try { ouvrir(await api('POST', '/pro/connexion', { role, ...c, ...(code && { code }) })); } catch (e: any) { if (e.code !== 'double') throw e; setDouble(c); } });
@@ -21,7 +22,7 @@ function Connexion({ entrer }: { entrer: () => void }) {
   if (double) return <div className="entree"><form onSubmit={(e) => connecter(double, lire(e).code)}>{logo}<h1>Double connexion</h1><p>Entrez le code affiché par votre application d’authentification.</p>{champCode}<Erreur>{erreur}</Erreur><Bouton type="submit">Se connecter</Bouton><Bouton clair onClick={() => { setErreur(''); setDouble(null); }}>Retour</Bouton></form></div>;
   if (neuf) return (
     <div className="entree"><form onSubmit={(e) => { const c = lire(e); essayer(async () => { const r = await api<{ telephone: string; codeDemo?: string }>('POST', '/pro/restaurant/inscription', c); setSms({ ...r, email: c.email }); }); }}>{logo}<h1>Inscrire mon restaurant</h1>
-      <Champ titre="Nom du restaurant" name="nom" required minLength={2} /><label className="champ">Cuisine<select name="cuisine" required>{cuisines.d?.restaurants.map((c: string) => <option key={c}>{c}</option>)}</select></label><Champ titre="Commune" name="commune" required minLength={2} list="communes" /><datalist id="communes">{communes.d?.map((c) => <option key={c} value={c} />)}</datalist><Champ titre="Adresse et repère" name="adresse" required minLength={3} /><Champ titre="Responsable" name="responsable" required minLength={2} autoComplete="name" /><Champ titre="Téléphone" name="telephone" required type="tel" placeholder="77 000 00 00" /><Champ titre="E-mail, pour recevoir votre code" name="email" required type="email" autoComplete="email" /><Champ titre="Mot de passe" name="motDePasse" type="password" required minLength={8} autoComplete="new-password" />
+      <Champ titre="Nom du restaurant" name="nom" required minLength={2} /><label className="champ">Cuisine<select name="cuisine" required>{cuisines.d?.restaurants.map((c: string) => <option key={c}>{c}</option>)}</select></label><ChoixCommune /><Champ titre="Adresse et repère" name="adresse" required minLength={3} /><Champ titre="Responsable" name="responsable" required minLength={2} autoComplete="name" /><Champ titre="Téléphone" name="telephone" required type="tel" placeholder="77 000 00 00" /><Champ titre="E-mail, pour recevoir votre code" name="email" required type="email" autoComplete="email" /><Champ titre="Mot de passe" name="motDePasse" type="password" required minLength={8} autoComplete="new-password" />
       <p className="aide">Vous ajouterez ensuite vos pièces justificatives et votre menu.</p><Erreur>{erreur}</Erreur><Bouton type="submit">Continuer</Bouton><Bouton clair onClick={() => setNeuf(false)}>J’ai déjà un compte</Bouton></form></div>
   );
   return (

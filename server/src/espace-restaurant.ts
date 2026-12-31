@@ -1,3 +1,4 @@
+import { centreDe, placeDe } from './lieux.ts';
 import type { FastifyInstance } from 'fastify';
 import { categories } from './contenus.ts';
 import { envoyerCodeA } from './comptes.ts';
@@ -12,6 +13,9 @@ const MOTIFS = ['Plat épuisé', 'Cuisine saturée', 'Fermeture imprévue'];
 export const avanceDue = (jour: string) => `(v.avance > 0 AND (v.statut_paiement='avance_perdue' OR (v.statut_paiement='paye' AND (v.statut IN ('honoree','absente') OR (v.statut='confirmee' AND v.prevue_le < ${jour})))))`;
 export const DU = `(c.sous_total - c.commission - CASE WHEN c.mode='retrait' AND c.moyen_paiement='Espèces' THEN c.total ELSE 0 END)`;
 
+/** Les filtres et la livraison comparent les communes mot pour mot : elles viennent toujours de la liste. */
+const communeConnue = (c: string) => { if (!placeDe(c)) refuser(`Choisissez la commune dans la liste (« ${c} » est inconnue).`, 'commune'); };
+
 export function routesEspaceRestaurant(app: FastifyInstance, ctx: Contexte) {
   const { base } = ctx, R = 'restaurant' as const;
 
@@ -19,8 +23,9 @@ export function routesEspaceRestaurant(app: FastifyInstance, ctx: Contexte) {
     const b = req.body as any;
     if (!ctx.demo && !b.email) refuser('Indiquez votre e-mail pour recevoir le code.', 'email');
     if (!(await categories(base, 'restaurant')).includes(b.cuisine)) refuser('Choisissez une cuisine de la liste.', 'saisie');
+    communeConnue(b.commune);
     await base.transaction(async (tx) => {
-      const [r] = await tx.q<{ id: number }>(`INSERT INTO restaurants (nom,cuisine,description,commune,adresse,latitude,longitude,illustration,actif,statut,telephone) VALUES ($1,$2,'',$3,$4,14.7065,-17.4735,'/api/photos/thieb.jpg',false,'en_attente',$5) RETURNING id`, [b.nom.trim(), b.cuisine, b.commune, b.adresse.trim(), b.telephone]);
+      const [r] = await tx.q<{ id: number }>(`INSERT INTO restaurants (nom,cuisine,description,commune,adresse,latitude,longitude,illustration,actif,statut,telephone) VALUES ($1,$2,'',$3,$4,$6,$7,'/api/photos/thieb.jpg',false,'en_attente',$5) RETURNING id`, [b.nom.trim(), b.cuisine, b.commune, b.adresse.trim(), b.telephone, ...centreDe(b.commune)]);
       for (let j = 0; j < 7; j++) await tx.q('INSERT INTO horaires VALUES ($1,$2,660,1380)', [r.id, j]);
       await tx.q('INSERT INTO zones_livraison VALUES ($1,$2,1000,3000,30,40)', [r.id, b.commune]);
       return creerComptePro(tx, R, b.responsable, b.telephone, b.motDePasse, 'Gérant', r.id, false, b.email);
@@ -55,10 +60,11 @@ export function routesEspaceRestaurant(app: FastifyInstance, ctx: Contexte) {
   /** Plusieurs adresses : chaque établissement a son menu, ses horaires et ses finances. */
   app.post<{ Body: any }>('/pro/restaurant/etablissements', corps({ nom: texte(2, 80), commune: texte(2, 60), adresse: texte(3, 160), copierMenu: { type: 'boolean' } }), async (req) => {
     const c = await exigerPro(ctx, req, R, 'equipe'), b = req.body as any;
+    communeConnue(b.commune);
     await base.transaction(async (tx) => {
-      const [n] = await tx.q(`INSERT INTO restaurants (nom,cuisine,description,commune,adresse,latitude,longitude,illustration,actif,statut,telephone,livraison,retrait,reservation,avance_reservation,preparation_min) SELECT $2,cuisine,description,$3,$4,latitude,longitude,illustration,false,'en_attente',telephone,livraison,retrait,reservation,avance_reservation,preparation_min FROM restaurants WHERE id=$1 RETURNING id`, [c.restaurant_id, b.nom.trim(), b.commune.trim(), b.adresse.trim()]);
+      const [n] = await tx.q(`INSERT INTO restaurants (nom,cuisine,description,commune,adresse,latitude,longitude,illustration,actif,statut,telephone,livraison,retrait,reservation,avance_reservation,preparation_min) SELECT $2,cuisine,description,$3,$4,$5,$6,illustration,false,'en_attente',telephone,livraison,retrait,reservation,avance_reservation,preparation_min FROM restaurants WHERE id=$1 RETURNING id`, [c.restaurant_id, b.nom.trim(), b.commune, b.adresse.trim(), ...centreDe(b.commune)]);
       await tx.q('INSERT INTO horaires SELECT $2, jour, ouvre, ferme FROM horaires WHERE restaurant_id=$1', [c.restaurant_id, n.id]);
-      await tx.q('INSERT INTO zones_livraison VALUES ($1,$2,1000,3000,30,40)', [n.id, b.commune.trim()]);
+      await tx.q('INSERT INTO zones_livraison VALUES ($1,$2,1000,3000,30,40)', [n.id, b.commune]);
       if (b.copierMenu) for (const p of await tx.q('SELECT * FROM plats WHERE restaurant_id=$1 AND NOT supprime ORDER BY id', [c.restaurant_id])) {
         const [x] = await tx.q('INSERT INTO plats (restaurant_id,nom,description,categorie,prix,preparation_min,illustration,allergenes,jours) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id', [n.id, p.nom, p.description, p.categorie, p.prix, p.preparation_min, p.illustration, p.allergenes, p.jours]);
         await tx.q('INSERT INTO options (plat_id,groupe,nom,prix) SELECT $2, groupe, nom, prix FROM options WHERE plat_id=$1 ORDER BY id', [p.id, x.id]);
@@ -227,11 +233,12 @@ export function routesEspaceRestaurant(app: FastifyInstance, ctx: Contexte) {
     if (horaires.some((h: any) => h.ferme <= h.ouvre)) refuser('L’heure de fermeture doit être après l’ouverture.', 'saisie');
     if (zones.some((z: any) => z.delaiMax < z.delaiMin)) refuser('Le délai maximum doit être supérieur au minimum.', 'saisie');
     if (new Set(horaires.map((h: any) => h.jour)).size !== horaires.length || new Set(zones.map((z: any) => z.commune)).size !== zones.length) refuser('Un jour ou une zone est en double.', 'saisie');
+    for (const z of zones) communeConnue(z.commune);
     await base.transaction(async (tx) => {
       await tx.q('UPDATE restaurants SET livraison=$2, retrait=$3, reservation=$4, avance_reservation=$5, preparation_min=$6 WHERE id=$1', [id, s.livraison, s.retrait, s.reservation, s.avanceReservation, s.preparationMin]);
       await tx.q('DELETE FROM horaires WHERE restaurant_id=$1', [id]); await tx.q('DELETE FROM zones_livraison WHERE restaurant_id=$1', [id]);
       for (const h of horaires) await tx.q('INSERT INTO horaires VALUES ($1,$2,$3,$4)', [id, h.jour, h.ouvre, h.ferme]);
-      for (const z of zones) await tx.q('INSERT INTO zones_livraison VALUES ($1,$2,$3,$4,$5,$6)', [id, z.commune.trim(), z.frais, z.minimum, z.delaiMin, z.delaiMax]);
+      for (const z of zones) await tx.q('INSERT INTO zones_livraison VALUES ($1,$2,$3,$4,$5,$6)', [id, z.commune, z.frais, z.minimum, z.delaiMin, z.delaiMax]);
       await noter(tx, ctx, c, 'A modifié les horaires et les zones', '');
     });
     return reglages(id);

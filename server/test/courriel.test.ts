@@ -42,11 +42,11 @@ test('une inscription non terminée ne bloque pas l’e-mail, et une boîte n’
   assert.equal((await essai('770000004')).statut, 200);
 });
 test('restaurant et livreur reçoivent aussi leur code', async () => {
-  const r = { nom: 'Chez Awa', cuisine: 'Pizzeria', commune: 'Plateau', adresse: 'Rue 10', responsable: 'Awa Diop', telephone: '772223344', motDePasse: 'motdepasse1' };
+  const r = { nom: 'Chez Awa', cuisine: 'Pizzeria', commune: 'Dakar-Plateau', adresse: 'Rue 10', responsable: 'Awa Diop', telephone: '772223344', motDePasse: 'motdepasse1' };
   assert.equal((await poster('/pro/restaurant/inscription', r)).corps.code, 'email');
   assert.equal((await poster('/pro/restaurant/inscription', { ...r, email: 'resto@exemple.sn' })).statut, 200); assert.equal(envois.at(-1)!.a, 'resto@exemple.sn');
   assert.equal((await poster('/pro/verifier', { role: 'restaurant', telephone: r.telephone, code: code() })).statut, 200);
-  const l = { nom: 'Ibou Fall', telephone: '773334455', email: 'ibou@exemple.sn', motDePasse: 'motdepasse1', moyen: 'Moto', urgence: 'Awa 77', versement: 'Wave', zones: ['Plateau'] };
+  const l = { nom: 'Ibou Fall', telephone: '773334455', email: 'ibou@exemple.sn', motDePasse: 'motdepasse1', moyen: 'Moto', urgence: 'Awa 77', versement: 'Wave', zones: ['Dakar-Plateau'] };
   assert.equal((await poster('/pro/livreur/inscription', l)).statut, 200); assert.equal(envois.at(-1)!.a, 'ibou@exemple.sn');
   assert.equal((await poster('/pro/verifier', { role: 'livreur', telephone: l.telephone, code: code() })).statut, 200);
 });

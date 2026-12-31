@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { exigerCompte, utilisateurCourant } from './comptes.ts';
+import { CENTRES, communesDe, placeDe, REGIONS, VILLES } from './lieux.ts';
 import { accepteMaintenant, horaireDuJour, km, minutes, refuser, type Contexte } from './outils.ts';
 
 const heure = (m: number) => `${Math.floor(m / 60) % 24} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}` : ''}`;
@@ -10,19 +11,22 @@ export function routesRestaurants(app: FastifyInstance, ctx: Contexte) {
   const { base } = ctx;
   app.get<{ Querystring: { commune?: string } }>('/annonces', { schema: { querystring: { type: 'object', properties: { commune: { type: 'string', maxLength: 60 } } } } }, async (req) =>
     base.q(`SELECT id, titre, message FROM annonces WHERE destinataires='Clients' AND (commune IS NULL OR commune=$1) AND cree_le > $2 ORDER BY id DESC LIMIT 1`, [req.query.commune ?? null, new Date(ctx.maintenant().getTime() - 3 * 86_400_000)]));
+  app.get('/lieux', async (_req, rep) => rep.header('Cache-Control', 'public, max-age=3600').send({ regions: REGIONS, villes: Object.keys(VILLES), centres: CENTRES }));
+  /** Communes où au moins un restaurant livre. */
   app.get('/communes', async () => (await base.q<{ commune: string }>('SELECT DISTINCT commune FROM zones_livraison ORDER BY commune')).map((x) => x.commune));
 
-  app.get<{ Querystring: { q?: string; tri?: string; commune?: string; service?: string; ouvert?: boolean; favoris?: boolean; cuisine?: string; lat?: number; lng?: number } }>('/restaurants', { schema: { querystring: { type: 'object', properties: {
+  app.get<{ Querystring: { q?: string; tri?: string; commune?: string; service?: string; ouvert?: boolean; favoris?: boolean; cuisine?: string; region?: string; departement?: string; ville?: string; lat?: number; lng?: number } }>('/restaurants', { schema: { querystring: { type: 'object', properties: {
     q: { type: 'string', maxLength: 80 }, tri: { enum: ['distance', 'note', 'prix', 'delai'] }, commune: { type: 'string', maxLength: 60 }, service: { enum: ['livraison', 'retrait', 'reservation'] },
-    ouvert: { type: 'boolean' }, favoris: { type: 'boolean' }, cuisine: { type: 'string', maxLength: 60 }, lat: { type: 'number' }, lng: { type: 'number' } } } } }, async (req) => {
-    const { q, tri = 'distance', commune, service, ouvert, favoris, cuisine, lat, lng } = req.query, id = await utilisateurCourant(ctx, req);
+    ouvert: { type: 'boolean' }, favoris: { type: 'boolean' }, cuisine: { type: 'string', maxLength: 60 }, region: { type: 'string', maxLength: 60 }, departement: { type: 'string', maxLength: 60 }, ville: { type: 'string', maxLength: 60 }, lat: { type: 'number' }, lng: { type: 'number' } } } } }, async (req) => {
+    const { q, tri = 'distance', commune, service, ouvert, favoris, cuisine, region, departement, ville, lat, lng } = req.query, id = await utilisateurCourant(ctx, req);
     const lignes = await base.q(`SELECT r.*, z.frais, z.delai_min, z.delai_max, z.minimum, f.restaurant_id IS NOT NULL AS favori,
         (SELECT min(prix) FROM plats WHERE restaurant_id=r.id AND NOT supprime AND categorie='Plats') AS prix_min, (SELECT string_agg(nom, ' ') FROM plats WHERE restaurant_id=r.id AND NOT supprime) AS noms
       FROM restaurants r LEFT JOIN zones_livraison z ON z.restaurant_id=r.id AND z.commune=$1 LEFT JOIN favoris f ON f.restaurant_id=r.id AND f.utilisateur_id=$2 WHERE r.actif`, [commune ?? null, id]);
+    const ici = (c: string) => (!region || placeDe(c)?.region === region) && (!departement || placeDe(c)?.departement === departement) && (!ville || communesDe(ville).includes(c));
     const liste = await Promise.all(lignes.map(async (r) => ({ ...resume(r), livre: r.livraison && r.frais != null, distance: lat != null && lng != null ? km(lat, lng, r.latitude, r.longitude) : null, prixMin: r.prix_min, ouvert: await accepteMaintenant(base, r.id, ctx.maintenant()), cherche: sansAccent([r.nom, r.cuisine, r.commune, r.noms].join(' ')) })));
     const cle = { distance: (r: any) => r.distance ?? r.id, note: (r: any) => -(r.note ?? 0), prix: (r: any) => r.prixMin ?? 1e9, delai: (r: any) => r.delaiMax ?? 1e9 }[tri as 'note']!;
     return liste
-      .filter((r) => (!q || sansAccent(q).split(/\s+/).every((mot) => r.cherche.includes(mot))) && (!ouvert || r.ouvert) && (!favoris || r.favori) && (!cuisine || r.cuisine === cuisine) && (!service || (service === 'livraison' ? r.livre : (r as any)[service])))
+      .filter((r) => (!q || sansAccent(q).split(/\s+/).every((mot) => r.cherche.includes(mot))) && (!ouvert || r.ouvert) && (!favoris || r.favori) && ici(r.commune) && (!cuisine || r.cuisine === cuisine) && (!service || (service === 'livraison' ? r.livre : (r as any)[service])))
       .sort((a, b) => Number(b.ouvert) - Number(a.ouvert) || cle(a) - cle(b)).map(({ cherche, ...r }) => r);
   });
   const resume = (r: any) => ({ id: r.id, nom: r.nom, cuisine: r.cuisine, commune: r.commune, illustration: r.illustration, latitude: r.latitude, longitude: r.longitude, livraison: r.livraison, retrait: r.retrait, reservation: r.reservation,
