@@ -15,14 +15,15 @@ export const DU = `(c.sous_total - c.commission - CASE WHEN c.mode='retrait' AND
 export function routesEspaceRestaurant(app: FastifyInstance, ctx: Contexte) {
   const { base } = ctx, R = 'restaurant' as const;
 
-  app.post<{ Body: any }>('/pro/restaurant/inscription', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } }, ...corps({ nom: texte(2, 80), cuisine: texte(2, 60), commune: texte(2, 60), adresse: texte(3, 160), responsable: texte(2, 80), telephone: texte(6, 25), motDePasse: texte(8, 100) }) }, async (req) => {
+  app.post<{ Body: any }>('/pro/restaurant/inscription', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } }, ...corps({ nom: texte(2, 80), cuisine: texte(2, 60), commune: texte(2, 60), adresse: texte(3, 160), responsable: texte(2, 80), telephone: texte(6, 25), email: { ...texte(5, 120), pattern: '^\\S+@\\S+\\.\\S+$' }, motDePasse: texte(8, 100) }, ['nom', 'cuisine', 'commune', 'adresse', 'responsable', 'telephone', 'motDePasse']) }, async (req) => {
     const b = req.body as any;
+    if (!ctx.demo && !b.email) refuser('Indiquez votre e-mail pour recevoir le code.', 'email');
     if (!(await categories(base, 'restaurant')).includes(b.cuisine)) refuser('Choisissez une cuisine de la liste.', 'saisie');
     await base.transaction(async (tx) => {
       const [r] = await tx.q<{ id: number }>(`INSERT INTO restaurants (nom,cuisine,description,commune,adresse,latitude,longitude,illustration,actif,statut,telephone) VALUES ($1,$2,'',$3,$4,14.7065,-17.4735,'/api/photos/thieb.jpg',false,'en_attente',$5) RETURNING id`, [b.nom.trim(), b.cuisine, b.commune, b.adresse.trim(), b.telephone]);
       for (let j = 0; j < 7; j++) await tx.q('INSERT INTO horaires VALUES ($1,$2,660,1380)', [r.id, j]);
       await tx.q('INSERT INTO zones_livraison VALUES ($1,$2,1000,3000,30,40)', [r.id, b.commune]);
-      return creerComptePro(tx, R, b.responsable, b.telephone, b.motDePasse, 'Gérant', r.id, false);
+      return creerComptePro(tx, R, b.responsable, b.telephone, b.motDePasse, 'Gérant', r.id, false, b.email);
     });
     return envoyerCodeA(ctx, normaliserTelephone(b.telephone), 'pro_restaurant');
   });

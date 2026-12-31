@@ -1,3 +1,4 @@
+import type { Courriel } from './courriel.ts';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { Requetes, Base } from './db.ts';
@@ -10,7 +11,9 @@ export const refuser = (message: string, code?: string, statut = 400): never => 
 
 export interface Contexte { base: Base; demo: boolean; maintenant: () => Date;
   /** Absent : paiements simulés en démonstration, espèces seulement sinon. */
-  dexpay?: Dexpay | null; }
+  dexpay?: Dexpay | null;
+  /** Envoie les codes d'inscription. Absent hors démonstration : personne ne peut s'inscrire. */
+  courriel?: Courriel | null; }
 
 export const empreinte = (texte: string) => createHash('sha256').update(texte).digest('hex');
 export const jeton = () => randomBytes(32).toString('base64url');

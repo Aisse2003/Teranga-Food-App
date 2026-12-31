@@ -31,12 +31,12 @@ export const texte = (min: number, max: number) => ({ type: 'string', minLength:
 export const corps = (properties: object, required = Object.keys(properties)) => ({ schema: { body: { type: 'object', additionalProperties: false, properties, required } } });
 export const avecId = (properties?: object, required = Object.keys(properties ?? {})) => ({ schema: { params: { type: 'object', properties: { id: { type: 'integer' } } }, ...(properties && { body: { type: 'object', additionalProperties: false, properties, required } }) } });
 
-export async function creerComptePro(r: Requetes, role: Role, nom: string, telephone: string, motDePasse: string, fonction: string, restaurantId: number | null = null, verifie = true) {
+export async function creerComptePro(r: Requetes, role: Role, nom: string, telephone: string, motDePasse: string, fonction: string, restaurantId: number | null = null, verifie = true, email: string | null = null) {
   const tel = normaliserTelephone(telephone);
   // Une inscription jamais vérifiée ne doit pas bloquer le numéro.
   const [ancien] = await r.q('DELETE FROM comptes_pro WHERE role=$1 AND telephone=$2 AND NOT verifie RETURNING restaurant_id', [role, tel]);
   if (ancien?.restaurant_id) await r.q('DELETE FROM restaurants WHERE id=$1', [ancien.restaurant_id]);
-  const [c] = await r.q<{ id: number }>('INSERT INTO comptes_pro (role,nom,telephone,mot_de_passe,fonction,restaurant_id,verifie) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (role, telephone) DO NOTHING RETURNING id', [role, nom.trim(), tel, await chiffrerMotDePasse(motDePasse), fonction, restaurantId, verifie]);
+  const [c] = await r.q<{ id: number }>('INSERT INTO comptes_pro (role,nom,telephone,mot_de_passe,fonction,restaurant_id,verifie,email) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (role, telephone) DO NOTHING RETURNING id', [role, nom.trim(), tel, await chiffrerMotDePasse(motDePasse), fonction, restaurantId, verifie, email?.trim().toLowerCase() || null]);
   return c?.id ?? refuser('Ce numéro a déjà un compte.', 'existe', 409);
 }
 export async function ouvrirSessionPro(ctx: Contexte, id: number) {
@@ -78,7 +78,7 @@ export function routesPro(app: FastifyInstance, ctx: Contexte) {
     const bon = await verifierMotDePasse(req.body.motDePasse, c?.mot_de_passe ?? `${'0'.repeat(32)}:${'0'.repeat(128)}`);
     if (!c || !bon) return refuser('Téléphone ou mot de passe incorrect.', 'identifiants', 401);
     if (!c.actif) return refuser('Ce compte est suspendu. Contactez Teranga Food.', 'suspendu', 403);
-    if (!c.verifie) return refuser('Ce numéro n’est pas vérifié. Refaites votre inscription pour recevoir un code.', 'non_verifie', 403);
+    if (!c.verifie) return refuser('Ce compte n’est pas vérifié. Refaites votre inscription pour recevoir un code.', 'non_verifie', 403);
     if (c.double_actif) await controlerDouble(ctx, c, req.body.code);
     return ouvrirSessionPro(ctx, c.id);
   });

@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: terangafood
       POSTGRES_DB: terangafood
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD est obligatoire}
-    volumes: [base:/var/lib/postgresql/data]
+    volumes: [donnees:/var/lib/postgresql/data]
     mem_limit: 512m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U terangafood"]
@@ -30,6 +30,10 @@ services:
       DEXPAY_API_URL: ${DEXPAY_API_URL:-}
       DEXPAY_PUBLIC_KEY: ${DEXPAY_PUBLIC_KEY:-}
       DEXPAY_API_SECRET: ${DEXPAY_API_SECRET:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      COURRIEL_EXPEDITEUR: ${COURRIEL_EXPEDITEUR:-}
+      ADMIN_TELEPHONE: ${ADMIN_TELEPHONE:-}
+      ADMIN_MOT_DE_PASSE: ${ADMIN_MOT_DE_PASSE:-}
     expose: ["4000"]
     mem_limit: 512m
     healthcheck:
@@ -40,4 +44,4 @@ services:
       start_period: 30s
 
 volumes:
-  base:
+  donnees:

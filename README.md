@@ -69,7 +69,7 @@ Elles fonctionnent, mais ce sont des choix provisoires :
 
 - Paiements Wave, Orange Money et carte : simulés en démonstration, réels hors démonstration avec DEXPAY (voir plus bas).
 - Remboursements et versements : calculés et suivis dans Administration > Finances, mais l'argent est envoyé à la main. Abonnements : simulés.
-- SMS : le code s'affiche à l'écran. Notifications sur le téléphone : absentes, les annonces s'affichent dans l'application.
+- Codes d'inscription : envoyés par e-mail (Resend) hors démonstration, affichés à l'écran en démonstration. Le numéro de téléphone n'est donc pas vérifié. Notifications sur le téléphone : absentes, les annonces s'affichent dans l'application.
 - Carte : OpenStreetMap, avec Internet. Ses serveurs gratuits conviennent à la démonstration, sans garantie de service. Pour l'ouverture au public, prenez un prestataire et renseignez `CARTE_URL` (adresse des images `{z}/{x}/{y}`) et `CARTE_MENTION` (mention légale) dans `server/.env`. Sans Internet, un plan dessiné s'affiche.
 - Le guidage pas à pas du livreur s'ouvre dans Google Maps.
 - Position et appareil photo dans le navigateur : disponibles sur `localhost` ou en `https`, pas sur une adresse `http://192.168...`.
@@ -86,8 +86,8 @@ Elles fonctionnent, mais ce sont des choix provisoires :
 1. Créez un service Compose à partir du dépôt, avec le fichier `docker-compose.prod.yml`.
 2. Dans l'onglet Environment, renseignez `DB_PASSWORD` et `ADRESSE` (l'adresse publique, en `https`). Pour une démonstration, ajoutez `MODE_DEMO=true` et `NODE_ENV=demonstration`.
 3. Dans l'onglet Domains, reliez l'adresse au service `terangafood-app`, port 4000.
-4. Hors démonstration, créez l'administrateur depuis le terminal du conteneur : `npm run admin -- "Prénom Nom" "77 123 45 67"`.
-5. Activez les sauvegardes du volume `base`.
+4. Hors démonstration, renseignez aussi `ADMIN_TELEPHONE`, `ADMIN_MOT_DE_PASSE`, `RESEND_API_KEY` et `COURRIEL_EXPEDITEUR`. L'administrateur est créé au premier démarrage.
+5. Activez les sauvegardes du volume `donnees`.
 
 Une base de démonstration ne peut pas servir à la vraie plateforme : repartez d'une base vide.
 
@@ -101,7 +101,7 @@ Le client paie d'abord, sur la page de DEXPAY. La commande n'est créée, et vis
 
 Tout l'argent arrive sur le compte DEXPAY dont les clés sont renseignées. Les versements aux restaurants se font ensuite depuis ce compte.
 
-Les réglages, catégories et questions fréquentes de départ sont créés automatiquement. Il reste à brancher un prestataire SMS dans `server/src/comptes.ts` (`envoyerCodeA`) : sans lui, clients, restaurants et livreurs ne peuvent pas s'inscrire.
+Les réglages, catégories et questions fréquentes de départ sont créés automatiquement. Les codes d'inscription partent par e-mail : renseignez `RESEND_API_KEY` et `COURRIEL_EXPEDITEUR`. Sans eux, clients, restaurants et livreurs ne peuvent pas s'inscrire.
 
 ## Logos des opérateurs de paiement
 

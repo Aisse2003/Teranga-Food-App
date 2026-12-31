@@ -7,6 +7,7 @@ const corps = (properties: object, required = Object.keys(properties)) => ({ sch
 const strict = { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } };
 type Usage = 'inscription' | 'mot_de_passe';
 const SESSION_JOURS = 60;
+const DUREE_CODE = 10 * 60_000;
 
 export async function utilisateurCourant(ctx: Contexte, req: FastifyRequest): Promise<number | null> {
   const cle = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
@@ -18,18 +19,26 @@ export async function exigerCompte(ctx: Contexte, req: FastifyRequest): Promise<
   return (await utilisateurCourant(ctx, req)) ?? refuser('Connectez-vous pour continuer.', 'connexion', 401);
 }
 
+/** Le compte reste rattaché au téléphone ; en réel, le code part à l'e-mail donné à l'inscription. En démonstration, il s'affiche à l'écran. */
 export async function envoyerCodeA(ctx: Contexte, telephone: string, usage: string) {
-  // Brancher ici le prestataire SMS ou WhatsApp.
-  if (!ctx.demo) refuser('L’envoi des codes par SMS n’est pas encore disponible.', 'sms', 503);
-  const { base } = ctx;
-  const t = ctx.maintenant();
+  const { base, demo, courriel } = ctx, t = ctx.maintenant(), pro = usage.match(/^pro_(.+)$/)?.[1];
+  if (!demo && !courriel) refuser('L’envoi des codes n’est pas encore disponible.', 'envoi', 503);
+  const [compte] = pro ? await base.q<{ email: string | null }>('SELECT email FROM comptes_pro WHERE role=$1 AND telephone=$2', [pro, telephone]) : await base.q<{ email: string | null }>('SELECT email FROM utilisateurs WHERE telephone=$1', [telephone]);
+  const email = compte?.email ?? null;
+  if (!demo && !email) refuser('Indiquez votre e-mail pour recevoir le code.', 'email');
   const [ancien] = await base.q<{ envoye_le: Date }>('SELECT envoye_le FROM codes_otp WHERE telephone=$1 AND usage=$2', [telephone, usage]);
   if (ancien && t.getTime() - new Date(ancien.envoye_le).getTime() < 45_000) refuser('Attendez un peu avant de demander un nouveau code.', 'trop_tot', 429);
+  // Une même boîte ne doit pas être inondée avec plusieurs numéros.
+  if (email && (await base.q('SELECT 1 FROM codes_otp WHERE email=$1 AND telephone<>$2 AND envoye_le > $3', [email, telephone, new Date(t.getTime() - DUREE_CODE)])).length >= 3) refuser('Trop de codes demandés pour cet e-mail. Réessayez dans quelques minutes.', 'trop_tot', 429);
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-  await base.q(`INSERT INTO codes_otp (telephone,usage,empreinte,expire_le,envoye_le) VALUES ($1,$2,$3,$4,$5)
-    ON CONFLICT (telephone,usage) DO UPDATE SET empreinte=$3, expire_le=$4, envoye_le=$5, essais=0`,
-    [telephone, usage, empreinte(telephone + code), new Date(t.getTime() + 5 * 60_000), t]);
-  return { telephone, codeDemo: code };
+  await base.q(`INSERT INTO codes_otp (telephone,usage,empreinte,expire_le,envoye_le,email) VALUES ($1,$2,$3,$4,$5,$6)
+    ON CONFLICT (telephone,usage) DO UPDATE SET empreinte=$3, expire_le=$4, envoye_le=$5, email=$6, essais=0`,
+    [telephone, usage, empreinte(telephone + code), new Date(t.getTime() + DUREE_CODE), t, email]);
+  if (demo) return { telephone, codeDemo: code };
+  try {
+    await courriel!.envoyer(email!, `${code} : votre code Teranga Food`, `Bonjour,\n\nVotre code Teranga Food : ${code}\n\nIl est valable 10 minutes. Ne le communiquez à personne. Si vous n’avez rien demandé, ignorez ce message.\n\nTeranga Food`);
+  } catch (e) { await base.q('UPDATE codes_otp SET expire_le=$3, envoye_le=$4 WHERE telephone=$1 AND usage=$2', [telephone, usage, t, new Date(t.getTime() - 45_000)]); throw e; }
+  return { telephone };
 }
 export async function controlerCodeDe(ctx: Contexte, telephone: string, usage: string, code: string) {
   const { base } = ctx;
@@ -53,8 +62,11 @@ export function routesComptes(app: FastifyInstance, ctx: Contexte) {
 
   app.post<{ Body: { nom: string; telephone: string; email?: string; motDePasse: string } }>('/comptes', { ...strict, ...corps({ nom: texte(2, 80), telephone: texte(6, 25), email: { ...texte(5, 120), pattern: '^\\S+@\\S+\\.\\S+$' }, motDePasse: texte(8, 100) }, ['nom', 'telephone', 'motDePasse']) }, async (req) => {
     const telephone = normaliserTelephone(req.body.telephone), email = req.body.email?.toLowerCase() ?? null;
+    if (!ctx.demo && !email) refuser('Indiquez votre e-mail pour recevoir le code.', 'email');
     const [existe] = await base.q<{ id: number; verifie: boolean }>('SELECT id, verifie FROM utilisateurs WHERE telephone=$1', [telephone]);
     if (existe?.verifie) refuser('Ce numéro a déjà un compte. Connectez-vous.', 'existe', 409);
+    // Une inscription jamais terminée ne doit pas bloquer l'e-mail de son vrai propriétaire.
+    if (email) await base.q('UPDATE utilisateurs SET email=NULL WHERE email=$1 AND NOT verifie AND id<>$2', [email, existe?.id ?? 0]);
     if (email && (await base.q('SELECT 1 FROM utilisateurs WHERE email=$1 AND id<>$2', [email, existe?.id ?? 0])).length) refuser('Cet e-mail est déjà utilisé.', 'existe', 409);
     const mdp = await chiffrerMotDePasse(req.body.motDePasse);
     await base.q(`INSERT INTO utilisateurs (nom,telephone,email,mot_de_passe) VALUES ($1,$2,$3,$4)
@@ -74,7 +86,7 @@ export function routesComptes(app: FastifyInstance, ctx: Contexte) {
     const bon = await verifierMotDePasse(req.body.motDePasse, u?.mot_de_passe ?? `${'0'.repeat(32)}:${'0'.repeat(128)}`);
     if (!u || !bon) return refuser('Téléphone ou mot de passe incorrect.', 'identifiants', 401);
     if (u.suspendu) return refuser('Ce compte est suspendu. Contactez Teranga Food.', 'suspendu', 403);
-    if (!u.verifie) return refuser('Ce numéro n’est pas encore vérifié. Créez à nouveau votre compte pour recevoir un code.', 'non_verifie', 403);
+    if (!u.verifie) return refuser('Ce compte n’est pas encore vérifié. Créez à nouveau votre compte pour recevoir un code.', 'non_verifie', 403);
     return ouvrirSession(u.id);
   });
   app.post<{ Body: { telephone: string; usage: Usage } }>('/codes', { ...strict, ...corps({ telephone: texte(6, 25), usage: { enum: ['inscription', 'mot_de_passe'] } }) }, async (req) => {
@@ -82,7 +94,8 @@ export function routesComptes(app: FastifyInstance, ctx: Contexte) {
     const [u] = await base.q<{ verifie: boolean; suspendu: boolean }>('SELECT verifie, suspendu FROM utilisateurs WHERE telephone=$1', [telephone]);
     // Même réponse si le compte n'existe pas, pour ne pas révéler les numéros inscrits.
     if (!u || u.suspendu || u.verifie !== (req.body.usage === 'mot_de_passe')) return { telephone };
-    return envoyerCode(telephone, req.body.usage);
+    // En réel, un échec d'envoi ne doit pas non plus révéler que le numéro existe.
+    return envoyerCode(telephone, req.body.usage).catch((e) => { if (ctx.demo) throw e; return { telephone }; });
   });
   app.post<{ Body: { telephone: string; code: string; motDePasse: string } }>('/mot-de-passe', { ...strict, ...corps({ telephone: texte(6, 25), code: texte(6, 6), motDePasse: texte(8, 100) }) }, async (req) => {
     const telephone = normaliserTelephone(req.body.telephone);

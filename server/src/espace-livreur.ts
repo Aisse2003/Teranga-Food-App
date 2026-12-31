@@ -37,10 +37,11 @@ export function routesEspaceLivreur(app: FastifyInstance, ctx: Contexte) {
     await r.q('DELETE FROM livreur_zones WHERE livreur_id=$1', [id]);
     for (const [i, z] of zones.entries()) await r.q('INSERT INTO livreur_zones VALUES ($1,$2,$3)', [id, z, i === 0]);
   }
-  app.post<{ Body: any }>('/pro/livreur/inscription', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } }, ...corps({ nom: texte(2, 80), telephone: texte(6, 25), motDePasse: texte(8, 100), moyen: { enum: ['À pied', 'Vélo', 'Moto', 'Tricycle', 'Voiture'] }, urgence: texte(3, 120), versement: { enum: ['Wave', 'Orange Money'] }, zones: zonesSchema }) }, async (req) => {
+  app.post<{ Body: any }>('/pro/livreur/inscription', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } }, ...corps({ nom: texte(2, 80), telephone: texte(6, 25), email: { ...texte(5, 120), pattern: '^\\S+@\\S+\\.\\S+$' }, motDePasse: texte(8, 100), moyen: { enum: ['À pied', 'Vélo', 'Moto', 'Tricycle', 'Voiture'] }, urgence: texte(3, 120), versement: { enum: ['Wave', 'Orange Money'] }, zones: zonesSchema }, ['nom', 'telephone', 'motDePasse', 'moyen', 'urgence', 'versement', 'zones']) }, async (req) => {
     const b = req.body as any;
+    if (!ctx.demo && !b.email) refuser('Indiquez votre e-mail pour recevoir le code.', 'email');
     await base.transaction(async (tx) => {
-      const id = await creerComptePro(tx, L, b.nom, b.telephone, b.motDePasse, 'Livreur', null, false);
+      const id = await creerComptePro(tx, L, b.nom, b.telephone, b.motDePasse, 'Livreur', null, false, b.email);
       await tx.q('INSERT INTO livreurs (compte_id,moyen,urgence,versement) VALUES ($1,$2,$3,$4)', [id, b.moyen, b.urgence.trim(), b.versement]);
       await ecrireZones(tx, id, b.zones);
     });

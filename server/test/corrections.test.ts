@@ -102,8 +102,8 @@ test('hors démonstration : base prête, administrateur, aucun compte public', a
     await creerComptePro(vraie, 'admin', 'Première Admin', '770008001', 'un-mot-de-passe', 'Administrateur');
     const { jeton } = (await v('POST', '/pro/connexion', { role: 'admin', telephone: '770008001', motDePasse: 'un-mot-de-passe' })).corps;
     for (const page of ['vue', 'finances', 'comptes', 'contenus', 'equipe', 'facturation']) assert.equal((await v('GET', `/pro/admin/${page}`, undefined, jeton)).statut, 200, page);
-    const r = await v('POST', '/comptes', { nom: 'Omar Fall', telephone: '770008002', motDePasse: 'motdepasse' });
-    assert.deepEqual([r.statut, r.corps.code], [503, 'sms']);
+    const r = await v('POST', '/comptes', { nom: 'Omar Fall', telephone: '770008002', email: 'omar@exemple.sn', motDePasse: 'motdepasse' });
+    assert.deepEqual([r.statut, r.corps.code], [503, 'envoi']);
     assert.deepEqual([await contientComptesDemo(vraie), await contientComptesDemo(base)], [false, true]);
   } finally { await site.close(); await vraie.fermer(); }
 });

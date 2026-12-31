@@ -188,3 +188,7 @@ CREATE INDEX IF NOT EXISTS paiements_client ON paiements (utilisateur_id, nature
 CREATE TABLE IF NOT EXISTS remboursements_faits (
   id SERIAL PRIMARY KEY, reference TEXT NOT NULL REFERENCES paiements(reference), montant INT NOT NULL CHECK (montant > 0), note TEXT NOT NULL,
   fait_par INT NOT NULL REFERENCES comptes_pro(id), fait_le TIMESTAMPTZ NOT NULL);
+
+-- Codes d'inscription envoyés par e-mail
+ALTER TABLE comptes_pro ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE codes_otp ADD COLUMN IF NOT EXISTS email TEXT;
