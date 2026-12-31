@@ -37,6 +37,14 @@
     "@types/react": "~19.3.0",
     "typescript": "~6.0.3"
   },
+  "overrides": {
+    "react-native-svg": {
+      "css-select": "^7.0.0"
+    },
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.31"
+    }
+  },
   "scripts": {
     "client": "node scripts/lancer.cjs client",
     "livreur": "node scripts/lancer.cjs livreur",
