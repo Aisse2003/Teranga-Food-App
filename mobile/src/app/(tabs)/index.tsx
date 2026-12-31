@@ -36,7 +36,7 @@ export default function Accueil() {
         </Pressable>))}</ScrollView>}
       {annonce && <View style={{ marginTop: 14 }}><Note><T g="gras" c={C.bordeauxFonce}>{annonce.titre}</T><T c={C.bordeauxFonce}>{annonce.message}</T></Note></View>}
       <View style={[s.ligne, { justifyContent: 'space-between', marginTop: large ? 30 : 14 }]}><T g="titre2">{position ? 'Ouverts près de vous' : 'Ouverts maintenant'}</T><Lien titre="Tout voir" onPress={() => router.navigate('/explorer')} /></View>
-      {!donnees ? (erreur ? <Attente erreur={erreur} reessayer={recharger} /> : <View style={{ marginTop: 6 }}><Fantomes /></View>) : <View style={{ marginTop: 6 }}><ListeRestaurants liste={donnees} />{!donnees.length && <T c={C.gris}>Aucun restaurant ouvert pour le moment. Vous pouvez choisir un créneau plus tard dans « Tout voir ».</T>}</View>}
+      {!donnees ? (erreur ? <Attente erreur={erreur} reessayer={recharger} /> : <View style={{ marginTop: 6 }}><Fantomes /></View>) : <View style={{ marginTop: donnees.length ? 6 : 14 }}><ListeRestaurants liste={donnees} />{!donnees.length && <T c={C.gris}>Aucun restaurant ouvert pour le moment. Vous pouvez choisir un créneau plus tard dans « Tout voir ».</T>}</View>}
     </Ecran>
   );
 }

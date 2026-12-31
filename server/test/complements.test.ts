@@ -159,5 +159,7 @@ test('sites : quatre applications séparées, page commune seulement en démonst
   const reel = await creerApp({ ...ctx, base, demo: false }, { limite: 100000 }), r = await lire(reel, '/'); assert.equal(r.statusCode, 200); assert.match(r.body, /<title>Teranga Food \| Livraison/); await reel.close();
   // Gardée par le navigateur, une page réclamerait après une mise à jour des fichiers qui n’existent plus : écran blanc.
   for (const url of ['/', '/client/', '/client/explorer', '/restaurant/']) assert.equal((await lire(app, url)).headers['cache-control'], 'no-cache', url);
+  const disparu = await lire(app, '/accueil/assets/index-ancien.js'); assert.equal(disparu.statusCode, 200); assert.equal(disparu.headers['cache-control'], 'no-store'); assert.match(disparu.body, /location\.reload/);
+  for (const url of ['/api/ancien.js', '/accueil/ancienne.png']) assert.equal((await lire(app, url)).statusCode, 404, url);
 });
 test('opérateurs : aucun logo annoncé tant que le fichier n’est pas déposé', async () => { assert.deepEqual((await api('GET', '/operateurs')).corps, []); });

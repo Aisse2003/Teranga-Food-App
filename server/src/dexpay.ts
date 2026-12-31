@@ -17,12 +17,16 @@ export function creerDexpay(env: Record<string, string | undefined>) {
   if (reel && env.NODE_ENV !== 'production') throw new Error('Clés DEXPAY réelles refusées hors production (NODE_ENV=production) : utilisez les clés de test.');
   for (const [nom, adresse] of [['DEXPAY_API_URL', api], ['ADRESSE_PUBLIQUE', site]]) if (!/^https:\/\/[^/]+\.[^/]+/.test(adresse)) throw new Error(`${nom} doit être une adresse publique en https : DEXPAY refuse les autres.`);
 
+  /** Vrai dès que DEXPAY accepte nos clés depuis ce serveur ; faux s'il les refuse (clé, ou adresse IP non autorisée). */
+  let pret: boolean | null = null;
+
   async function appeler<T>(methode: 'GET' | 'POST', chemin: string, corps?: object): Promise<T | null> {
     let statut: number, texte: string;
     try {
       const r = await fetch(api + chemin, { method: methode, headers: { 'x-api-key': publique, 'x-api-secret': secrete, 'Content-Type': 'application/json', Accept: 'application/json' }, body: corps && JSON.stringify(corps), signal: AbortSignal.timeout(12_000) });
       statut = r.status; texte = await r.text();
     } catch (e) { console.error(`DEXPAY injoignable : ${(e as Error).name}`); throw indisponible(); }
+    if (statut === 401 || statut === 403) pret = false; else if (statut < 500) pret = true;
     if (methode === 'GET' && statut === 404) return null;
     let donnees: any = null;
     try { donnees = JSON.parse(texte); } catch { /* réponse illisible : traitée comme un refus */ }
@@ -32,6 +36,9 @@ export function creerDexpay(env: Record<string, string | undefined>) {
 
   return {
     essai: !reel,
+    pret: () => pret,
+    /** Relit une référence qui n'existe pas : aucun paiement n'est créé. */
+    controler: () => appeler('GET', '/checkout-sessions/controle-acces').then(() => {}, () => {}),
     async ouvrir(p: { reference: string; objet: string; montant: number; expireLe: Date }): Promise<string> {
       const retour = `${site}/client/payer/${p.reference}`;
       const r = await appeler<{ data: SessionDexpay }>('POST', '/checkout-sessions', { reference: p.reference, item_name: p.objet.slice(0, 120), amount: p.montant, currency: 'XOF', success_url: retour, failure_url: retour, webhook_url: `${site}/api/paiements/dexpay`, is_one_shot_payment: true, client_support_fee: env.DEXPAY_CLIENT_PAIE_LES_FRAIS === 'true', expires_at: p.expireLe.toISOString() });

@@ -55,6 +55,14 @@ before(async () => {
 beforeEach(() => { heure = depart; panne = false; });
 after(async () => { mock.restoreAll(); await app.close(); await base.fermer(); });
 
+test('le serveur dit si DEXPAY accepte nos clés, sans créer de paiement', async () => {
+  const avant = sessions.size, imite = globalThis.fetch, pret = async () => (await api('GET', '/sante')).corps.paiementPret;
+  globalThis.fetch = (async () => Response.json({ message: 'Adresse IP non autorisée' }, { status: 403 })) as typeof fetch;
+  try { await ctx.dexpay!.controler(); } finally { globalThis.fetch = imite; }
+  assert.equal(await pret(), false);
+  await ctx.dexpay!.controler();
+  assert.deepEqual([await pret(), sessions.size], [true, avant]);
+});
 test('la commande n’existe qu’une fois l’argent confirmé par DEXPAY, et une seule fois', async () => {
   const avant = await nombre(), r = await commander(), { reference, adresse, montant } = r.corps.paiement, s = sessions.get(reference);
   assert.deepEqual([r.statut, adresse, await nombre()], [202, `https://checkout.dexpay.africa/sandbox/${reference}`, avant]);

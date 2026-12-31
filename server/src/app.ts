@@ -34,7 +34,7 @@ export async function creerApp(ctx: Contexte, options: { origines?: string[]; jo
   });
   await app.register(async (api) => {
     api.get('/operateurs', async () => ['wave', 'orange-money', 'carte'].filter((n) => existsSync(new URL(`../photos/operateurs/${n}.png`, import.meta.url))));
-    api.get('/sante', async () => ({ ok: true, demo: ctx.demo, paiement: ctx.demo ? 'simule' : ctx.dexpay ? 'en_ligne' : 'especes', carte: { url: process.env.CARTE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', mention: process.env.CARTE_MENTION || '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }, contact: { telephone: process.env.CONTACT_TELEPHONE || null, email: process.env.CONTACT_EMAIL || null }, comptes: ctx.demo ? COMPTES_DEMO : [] }));
+    api.get('/sante', async () => ({ ok: true, demo: ctx.demo, paiement: ctx.demo ? 'simule' : ctx.dexpay ? 'en_ligne' : 'especes', paiementPret: ctx.dexpay?.pret?.() ?? null, carte: { url: process.env.CARTE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', mention: process.env.CARTE_MENTION || '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }, contact: { telephone: process.env.CONTACT_TELEPHONE || null, email: process.env.CONTACT_EMAIL || null }, comptes: ctx.demo ? COMPTES_DEMO : [] }));
     for (const routes of [routesComptes, routesRestaurants, routesCommandes, routesReservations, routesPaiements, routesPro, routesContenus, routesEspaceRestaurant, routesSalle, routesEspaceLivreur, routesEspaceAdmin, routesFacturation]) routes(api, ctx);
   }, { prefix: '/api' });
   await servirSites(app);

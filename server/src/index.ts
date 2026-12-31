@@ -40,10 +40,11 @@ if (demo) {
   }, 2000);
 }
 if (dexpay) {
+  await dexpay.controler();
   let occupe = false;
   setInterval(async () => {
     if (occupe) return;
     occupe = true;
-    try { await verifierPaiements(ctx); } catch (e) { console.error(e); } finally { occupe = false; }
+    try { if (!dexpay.pret()) await dexpay.controler(); await verifierPaiements(ctx); } catch (e) { console.error(e); } finally { occupe = false; }
   }, 60_000);
 }
