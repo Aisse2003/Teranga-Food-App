@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { creerActivite } from './activite.ts';
 import type { Base } from './db.ts';
 
@@ -61,6 +62,8 @@ export async function installer(base: Base, demo: boolean) {
     const [{ n }] = await tx.q<{ n: number }>('SELECT count(*)::int AS n FROM reglages');
     for (const [cle, valeur, libelle] of reglages)
       if (demo || cle !== 'avance_automatique') await tx.q('INSERT INTO reglages (cle, valeur, libelle) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [cle, valeur, libelle]);
+    // Textes légaux de départ. Ils ne remplacent que la mention « À RÉDIGER », jamais un texte modifié dans l'administration.
+    for (const cle of ['conditions', 'confidentialite']) await tx.q(`INSERT INTO textes VALUES ($1,$2) ON CONFLICT (cle) DO UPDATE SET contenu=$2 WHERE textes.contenu LIKE '[À RÉDIGER%'`, [cle, readFileSync(new URL(`./textes-legaux/${cle}.txt`, import.meta.url), 'utf8').replace(/\r/g, '').trim()]);
     if (n) return;
     for (const [i, nom] of [...new Set(restaurants.map((r) => r.cuisine)), 'Pizzeria', 'Traiteur'].entries()) await tx.q(`INSERT INTO categories VALUES ('restaurant',$1,$2) ON CONFLICT DO NOTHING`, [nom, i]);
     for (const [i, nom] of ['Plats', 'Entrées', 'Boissons', 'Desserts', 'Formules'].entries()) await tx.q(`INSERT INTO categories VALUES ('plat',$1,$2) ON CONFLICT DO NOTHING`, [nom, i]);
@@ -70,7 +73,6 @@ export async function installer(base: Base, demo: boolean) {
       ['Puis-je annuler ma commande ?', 'Oui, tant que le restaurant n’a pas répondu. Ensuite, contactez l’assistance.'],
       ['Que se passe-t-il si un plat est épuisé ?', 'Le restaurant peut proposer un autre plat. Vous ne payez jamais plus que le plat commandé. Si vous refusez, ce plat est retiré et remboursé.'],
     ]) await tx.q('INSERT INTO questions (question,reponse) VALUES ($1,$2)', [q, r]);
-    await tx.q(`INSERT INTO textes VALUES ('conditions','[À RÉDIGER par ATAABA Expertise, après avis d’un juriste]'), ('confidentialite','[À RÉDIGER, loi n° 2008-12 et déclaration à la CDP]') ON CONFLICT DO NOTHING`);
     await tx.q(`INSERT INTO forfaits (nom,prix,description) VALUES ('Pack Standard',NULL,'Prix à décider par ATAABA Expertise') ON CONFLICT DO NOTHING`);
   });
 }

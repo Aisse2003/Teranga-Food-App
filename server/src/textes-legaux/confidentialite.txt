@@ -1,0 +1,43 @@
+1. Qui est responsable de vos données
+ATAABA EXPERTISE, Fayenne Dangou Nord, Rufisque, Sénégal. Téléphone : +221 78 751 72 72. E-mail : contact@ataabaexpertise.org.
+
+2. Ce que nous gardons
+Clients : nom, téléphone, e-mail, mot de passe chiffré, adresses de livraison et leur position si vous l'indiquez, favoris, commandes, réservations, avis, et réclamations avec leurs photos.
+Restaurants : nom et téléphone du responsable, e-mail, adresse et position du restaurant, moyen de versement, documents demandés à l'inscription.
+Livreurs : nom, téléphone, e-mail, moyen de versement, zones et horaires, pièce d'identité et, selon le véhicule, permis, carte grise et assurance. Pendant le service, nous gardons seulement la dernière position connue, pas l'historique des trajets.
+
+3. Pourquoi
+Ces données servent à créer votre compte, préparer et livrer les commandes, gérer les réservations, payer les partenaires, traiter les réclamations, éviter la fraude et tenir la comptabilité. Nous ne vendons pas vos données.
+
+4. Votre position
+L'application demande votre accord avant d'utiliser votre position. Vous pouvez refuser et indiquer un point de repère à la place.
+
+5. Qui les voit
+Le restaurant et le livreur voient ce qui est nécessaire pour préparer et livrer votre commande. L'équipe Teranga Food y accède pour vous aider et gérer le service.
+Nous utilisons aussi ces services :
+- DEXPAY, pour les paiements en ligne ;
+- Resend, pour envoyer les codes par e-mail ;
+- Cloudflare, pour protéger le site ;
+- OpenStreetMap, pour afficher les cartes ;
+- Contabo, société allemande, qui héberge le site et les données.
+Certains de ces services peuvent traiter des données hors du Sénégal.
+
+6. Combien de temps
+Nous gardons les données de votre compte tant qu'il existe.
+Les montants des commandes sont gardés 10 ans pour la comptabilité.
+Les documents des restaurants et des livreurs sont gardés pendant la collaboration, puis 5 ans.
+
+7. Supprimer votre compte
+Un client peut supprimer son compte dans l'application, s'il n'a ni commande ni réservation en cours. Son nom, son téléphone, son e-mail, ses adresses et ses favoris sont alors effacés, ainsi que le texte et les photos de ses réclamations. Les montants des commandes sont gardés pour la comptabilité.
+Les restaurants et les livreurs doivent nous contacter pour supprimer leur compte.
+
+8. Vos droits
+Vous pouvez demander à voir vos données, les corriger, les supprimer ou vous opposer à leur utilisation. Écrivez à contact@ataabaexpertise.org ou appelez le +221 78 751 72 72. Nous répondons dans un délai d'un mois. Vous pouvez aussi saisir la Commission de Protection des Données Personnelles (CDP).
+
+9. Sécurité
+Les échanges avec le site sont chiffrés, les mots de passe ne sont pas lisibles et l'accès aux documents est limité.
+
+10. Stockage sur votre appareil
+L'application garde sur votre appareil votre connexion, votre panier et le lieu choisi. Ils servent uniquement à faire fonctionner le service.
+
+Dernière mise à jour : 31 décembre 2026

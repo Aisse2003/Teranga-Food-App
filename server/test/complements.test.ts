@@ -143,7 +143,10 @@ test('pièces du restaurant privées, photo de réclamation, contenus publics', 
   const jour = maintenant.toISOString().slice(0, 10), b = { titre: 'Bannière test', texte: '', image: '/api/photos/mafe.jpg', sponsorise: false, commune: 'Yoff', debut: jour, fin: jour, actif: true };
   await api('POST', '/pro/admin/bannieres', b, mariama); assert.ok((await api('GET', '/bannieres?commune=Yoff')).corps.some((x: any) => x.titre === b.titre)); assert.ok(!(await api('GET', '/bannieres?commune=Ouakam')).corps.some((x: any) => x.titre === b.titre));
   assert.equal((await api('POST', '/pro/admin/categories/supprimer', { genre: 'plat', nom: 'Plats' }, mariama)).corps.code, 'utilisee');
+  const { conditions, confidentialite } = (await api('GET', '/textes')).corps; assert.match(conditions, /^1\. Qui sommes-nous/); assert.match(confidentialite, /Commission de Protection des Données/); assert.doesNotMatch(conditions + confidentialite, /[[\]]/);
+  await base.q(`UPDATE textes SET contenu='[À RÉDIGER, ancien]' WHERE cle='conditions'`); await remplir(base); assert.equal((await api('GET', '/textes')).corps.conditions, conditions);
   await api('PUT', '/pro/admin/textes', { cle: 'conditions', contenu: 'Nouveau texte' }, mariama); assert.equal((await api('GET', '/textes')).corps.conditions, 'Nouveau texte');
+  await remplir(base); assert.equal((await api('GET', '/textes')).corps.conditions, 'Nouveau texte');
   assert.ok((await api('GET', '/restaurants?cuisine=Grillades')).corps.every((r: any) => r.cuisine === 'Grillades')); assert.equal((await api('GET', '/questions')).corps.length, 4);
 });
 test('carte : position du restaurant, supervision réservée, fond remplaçable', async () => {
