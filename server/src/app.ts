@@ -18,8 +18,8 @@ import { routesSalle } from './espace-salle.ts';
 import { routesPro } from './pro.ts';
 import { servirSites } from './sites.ts';
 
-export async function creerApp(ctx: Contexte, options: { origines?: string[]; journal?: boolean; limite?: number } = {}) {
-  const app = Fastify({ logger: options.journal ? { level: 'warn' } : false, bodyLimit: 100_000 });
+export async function creerApp(ctx: Contexte, options: { origines?: string[]; journal?: boolean; limite?: number; proxys?: number } = {}) {
+  const app = Fastify({ logger: options.journal ? { level: 'warn' } : false, bodyLimit: 100_000, trustProxy: (_adresse, saut) => saut < (options.proxys ?? 0) });
   await app.register(cors, { origin: ctx.demo ? true : options.origines ?? [], methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] });
   // Les fichiers du site ne comptent pas. En démonstration, les quatre espaces partagent le même ordinateur.
   await app.register(rateLimit, { max: options.limite ?? (ctx.demo ? 3000 : 300), timeWindow: '1 minute', allowList: (req: any) => !req.url.startsWith('/api/') || req.url.startsWith('/api/photos/') });

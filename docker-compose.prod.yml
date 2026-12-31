@@ -1,0 +1,43 @@
+# Serveur (API et quatre applications web) et base sur un même serveur (Dokploy). Les valeurs viennent de l'onglet Environment.
+services:
+  terangafood-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: terangafood
+      POSTGRES_DB: terangafood
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD est obligatoire}
+    volumes: [base:/var/lib/postgresql/data]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U terangafood"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  terangafood-app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      terangafood-db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://terangafood:${DB_PASSWORD}@terangafood-db:5432/terangafood
+      NODE_ENV: ${NODE_ENV:-production} # Démonstration : mettez « demonstration », avec MODE_DEMO=true
+      MODE_DEMO: ${MODE_DEMO:-false}
+      NOMBRE_PROXYS: 1 # Traefik
+      ORIGINES_WEB: ${ADRESSE:?ADRESSE est obligatoire, en https}
+      ADRESSE_PUBLIQUE: ${ADRESSE}
+      DEXPAY_API_URL: ${DEXPAY_API_URL:-}
+      DEXPAY_PUBLIC_KEY: ${DEXPAY_PUBLIC_KEY:-}
+      DEXPAY_API_SECRET: ${DEXPAY_API_SECRET:-}
+    expose: ["4000"]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/sante').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  base:

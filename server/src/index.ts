@@ -14,7 +14,7 @@ if (await portOccupe()) { console.error(`Teranga Food est déjà lancé (port ${
 
 const base = await preparerBase();
 const ctx = { base, demo, dexpay, maintenant: () => new Date() };
-const app = await creerApp(ctx, { journal: true, origines: ORIGINES_WEB.split(',').filter(Boolean) });
+const app = await creerApp(ctx, { journal: true, origines: ORIGINES_WEB.split(',').filter(Boolean), proxys: Number(process.env.NOMBRE_PROXYS) || 0 });
 await app.listen({ port: Number(PORT), host: '0.0.0.0' });
 console.log(`Serveur Teranga Food prêt : http://localhost:${PORT}${demo ? ' (mode démo, paiements simulés)' : ''}`);
 if (!demo) {

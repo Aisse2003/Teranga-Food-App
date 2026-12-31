@@ -81,6 +81,16 @@ Elles fonctionnent, mais ce sont des choix provisoires :
 2. Créez le premier administrateur, serveur arrêté : `npm run admin -- "Prénom Nom" "77 123 45 67"`. Le mot de passe s'affiche une seule fois.
 3. Lancez `npm start`, puis ouvrez `/admin/`.
 
+### Avec Dokploy
+
+1. Créez un service Compose à partir du dépôt, avec le fichier `docker-compose.prod.yml`.
+2. Dans l'onglet Environment, renseignez `DB_PASSWORD` et `ADRESSE` (l'adresse publique, en `https`). Pour une démonstration, ajoutez `MODE_DEMO=true` et `NODE_ENV=demonstration`.
+3. Dans l'onglet Domains, reliez l'adresse au service `terangafood-app`, port 4000.
+4. Hors démonstration, créez l'administrateur depuis le terminal du conteneur : `npm run admin -- "Prénom Nom" "77 123 45 67"`.
+5. Activez les sauvegardes du volume `base`.
+
+Une base de démonstration ne peut pas servir à la vraie plateforme : repartez d'une base vide.
+
 ### Paiement en ligne
 
 1. Dans `server/.env`, renseignez les lignes `DEXPAY_...` et `ADRESSE_PUBLIQUE`. Commencez avec les clés de test : rien n'est débité.
