@@ -192,3 +192,6 @@ CREATE TABLE IF NOT EXISTS remboursements_faits (
 -- Codes d'inscription envoyés par e-mail
 ALTER TABLE comptes_pro ADD COLUMN IF NOT EXISTS email TEXT;
 ALTER TABLE codes_otp ADD COLUMN IF NOT EXISTS email TEXT;
+
+-- Logo du restaurant : adresse d’une image publique
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS logo TEXT;

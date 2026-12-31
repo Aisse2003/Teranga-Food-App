@@ -35,7 +35,10 @@ export async function creerComptePro(r: Requetes, role: Role, nom: string, telep
   const tel = normaliserTelephone(telephone);
   // Une inscription jamais vérifiée ne doit pas bloquer le numéro.
   const [ancien] = await r.q('DELETE FROM comptes_pro WHERE role=$1 AND telephone=$2 AND NOT verifie RETURNING restaurant_id', [role, tel]);
-  if (ancien?.restaurant_id) await r.q('DELETE FROM restaurants WHERE id=$1', [ancien.restaurant_id]);
+  if (ancien?.restaurant_id) {
+    const [x] = await r.q('DELETE FROM restaurants WHERE id=$1 RETURNING logo', [ancien.restaurant_id]);
+    await effacerLogo(r, x?.logo);
+  }
   const [c] = await r.q<{ id: number }>('INSERT INTO comptes_pro (role,nom,telephone,mot_de_passe,fonction,restaurant_id,verifie,email) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (role, telephone) DO NOTHING RETURNING id', [role, nom.trim(), tel, await chiffrerMotDePasse(motDePasse), fonction, restaurantId, verifie, email?.trim().toLowerCase() || null]);
   return c?.id ?? refuser('Ce numéro a déjà un compte.', 'existe', 409);
 }
@@ -56,6 +59,8 @@ export async function enregistrerImage(r: Requetes, compte: ComptePro | null, ba
   await r.q('INSERT INTO images VALUES ($1,$2,$3,$4,$5)', [id, type, contenu, prive, compte?.id ?? null]);
   return id;
 }
+/** Plusieurs adresses d'un même restaurant partagent le logo : l'image part avec la dernière. */
+export const effacerLogo = (r: Requetes, logo: string | null | undefined) => logo ? r.q('DELETE FROM images WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM restaurants WHERE logo=$2)', [logo.replace('/api/images/', ''), logo]) : null;
 export const envoiImage = { bodyLimit: 7_000_000, schema: { body: { type: 'object', additionalProperties: false, required: ['image'], properties: { image: { type: 'string', maxLength: 6_900_000 } } } } };
 
 async function controlerDouble(ctx: Contexte, c: any, code?: string) {

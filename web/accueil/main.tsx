@@ -53,7 +53,7 @@ function Restaurants() {
   const liste = useApi<any[]>('/restaurants').d?.slice(0, 4) ?? [];
   if (!liste.length) return null;
   return <section className="restaurants"><div className="tete-partie"><h2>{liste.some((r) => r.ouvert) ? 'Ouverts maintenant' : 'Nos restaurants'}</h2><a href="/client/explorer">Voir tous les restaurants</a></div>
-    <div className="liste">{liste.map((r) => <a key={r.id} href={`/client/restaurant/${r.id}`}><img src={r.illustration} alt="" loading="lazy" /><h3>{r.nom}</h3><p>{r.cuisine}, {r.commune}</p><p className={r.ouvert ? 'ouvert' : ''}>{r.ouvert ? 'Ouvert' : 'Fermé pour le moment'}{r.note ? `, noté ${String(r.note).replace('.', ',')} sur 5` : ''}</p></a>)}</div></section>;
+    <div className="liste">{liste.map((r) => <a key={r.id} href={`/client/restaurant/${r.id}`}><span className="visuel"><img src={r.illustration} alt="" loading="lazy" />{r.logo && <img className="logo-carte" src={r.logo} alt="" loading="lazy" />}</span><h3>{r.nom}</h3><p>{r.cuisine}, {r.commune}</p><p className={r.ouvert ? 'ouvert' : ''}>{r.ouvert ? 'Ouvert' : 'Fermé pour le moment'}{r.note ? `, noté ${String(r.note).replace('.', ',')} sur 5` : ''}</p></a>)}</div></section>;
 }
 const Partenaires = () => (
   <section className="partenaires">

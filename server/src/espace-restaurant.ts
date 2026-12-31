@@ -1,9 +1,9 @@
 import { centreDe, placeDe } from './lieux.ts';
 import type { FastifyInstance } from 'fastify';
-import { categories } from './contenus.ts';
+import { categories, ENTRE_CUISINES } from './contenus.ts';
 import { envoyerCodeA } from './comptes.ts';
 import { changerStatut, FINIS, interrompre, REMPLACABLE, terminer } from './commandes.ts';
-import { avecId, corps, creerComptePro, DROITS, enregistrerImage, envoiImage, exigerPro, noter, texte } from './pro.ts';
+import { avecId, corps, creerComptePro, DROITS, effacerLogo, enregistrerImage, envoiImage, exigerPro, noter, texte } from './pro.ts';
 import { debutJour, normaliserTelephone, refuser, reglage, type Contexte } from './outils.ts';
 
 export const PIECES = ['registre', 'responsable'];
@@ -13,19 +13,27 @@ const MOTIFS = ['Plat épuisé', 'Cuisine saturée', 'Fermeture imprévue'];
 export const avanceDue = (jour: string) => `(v.avance > 0 AND (v.statut_paiement='avance_perdue' OR (v.statut_paiement='paye' AND (v.statut IN ('honoree','absente') OR (v.statut='confirmee' AND v.prevue_le < ${jour})))))`;
 export const DU = `(c.sous_total - c.commission - CASE WHEN c.mode='retrait' AND c.moyen_paiement='Espèces' THEN c.total ELSE 0 END)`;
 
+/** Le logo arrive déjà réduit par le navigateur. */
+const CUISINES = { type: 'array', minItems: 1, maxItems: 5, uniqueItems: true, items: texte(2, 60) }, LOGO = texte(0, 700_000), AVEC_LOGO = { bodyLimit: 750_000 };
 /** Les filtres et la livraison comparent les communes mot pour mot : elles viennent toujours de la liste. */
 const communeConnue = (c: string) => { if (!placeDe(c)) refuser(`Choisissez la commune dans la liste (« ${c} » est inconnue).`, 'commune'); };
 
 export function routesEspaceRestaurant(app: FastifyInstance, ctx: Contexte) {
   const { base } = ctx, R = 'restaurant' as const;
 
-  app.post<{ Body: any }>('/pro/restaurant/inscription', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } }, ...corps({ nom: texte(2, 80), cuisine: texte(2, 60), commune: texte(2, 60), adresse: texte(3, 160), responsable: texte(2, 80), telephone: texte(6, 25), email: { ...texte(5, 120), pattern: '^\\S+@\\S+\\.\\S+$' }, motDePasse: texte(8, 100) }, ['nom', 'cuisine', 'commune', 'adresse', 'responsable', 'telephone', 'motDePasse']) }, async (req) => {
+  const cuisinesConnues = async (choix: string[]) => {
+    const liste = await categories(base, 'restaurant');
+    if (!choix.every((c) => liste.includes(c))) refuser('Choisissez les cuisines dans la liste.', 'saisie');
+    return choix.join(ENTRE_CUISINES);
+  };
+  app.post<{ Body: any }>('/pro/restaurant/inscription', { ...AVEC_LOGO, config: { rateLimit: { max: 10, timeWindow: '1 minute' } }, ...corps({ nom: texte(2, 80), cuisines: CUISINES, logo: LOGO, commune: texte(2, 60), adresse: texte(3, 160), responsable: texte(2, 80), telephone: texte(6, 25), email: { ...texte(5, 120), pattern: '^\\S+@\\S+\\.\\S+$' }, motDePasse: texte(8, 100) }, ['nom', 'cuisines', 'commune', 'adresse', 'responsable', 'telephone', 'motDePasse']) }, async (req) => {
     const b = req.body as any;
     if (!ctx.demo && !b.email) refuser('Indiquez votre e-mail pour recevoir le code.', 'email');
-    if (!(await categories(base, 'restaurant')).includes(b.cuisine)) refuser('Choisissez une cuisine de la liste.', 'saisie');
+    const cuisine = await cuisinesConnues(b.cuisines);
     communeConnue(b.commune);
     await base.transaction(async (tx) => {
-      const [r] = await tx.q<{ id: number }>(`INSERT INTO restaurants (nom,cuisine,description,commune,adresse,latitude,longitude,illustration,actif,statut,telephone) VALUES ($1,$2,'',$3,$4,$6,$7,'/api/photos/thieb.jpg',false,'en_attente',$5) RETURNING id`, [b.nom.trim(), b.cuisine, b.commune, b.adresse.trim(), b.telephone, ...centreDe(b.commune)]);
+      const logo = b.logo ? `/api/images/${await enregistrerImage(tx, null, b.logo, false)}` : null;
+      const [r] = await tx.q<{ id: number }>(`INSERT INTO restaurants (nom,cuisine,description,commune,adresse,latitude,longitude,illustration,actif,statut,telephone,logo) VALUES ($1,$2,'',$3,$4,$6,$7,'/api/photos/thieb.jpg',false,'en_attente',$5,$8) RETURNING id`, [b.nom.trim(), cuisine, b.commune, b.adresse.trim(), b.telephone, ...centreDe(b.commune), logo]);
       for (let j = 0; j < 7; j++) await tx.q('INSERT INTO horaires VALUES ($1,$2,660,1380)', [r.id, j]);
       await tx.q('INSERT INTO zones_livraison VALUES ($1,$2,1000,3000,30,40)', [r.id, b.commune]);
       return creerComptePro(tx, R, b.responsable, b.telephone, b.motDePasse, 'Gérant', r.id, false, b.email);
@@ -35,9 +43,9 @@ export function routesEspaceRestaurant(app: FastifyInstance, ctx: Contexte) {
 
   app.get('/pro/restaurant/moi', async (req) => {
     const c = await exigerPro(ctx, req, R);
-    const [r] = await base.q('SELECT id, nom, cuisine, description, commune, adresse, latitude, longitude, illustration, statut, message, ouvert, livraison, retrait, reservation, avance_reservation AS "avanceReservation", preparation_min AS "preparationMin" FROM restaurants WHERE id=$1', [c.restaurant_id]);
+    const [r] = await base.q('SELECT id, nom, cuisine, description, commune, adresse, latitude, longitude, illustration, logo, statut, message, ouvert, livraison, retrait, reservation, avance_reservation AS "avanceReservation", preparation_min AS "preparationMin" FROM restaurants WHERE id=$1', [c.restaurant_id]);
     const fournis = await base.q('SELECT nature FROM documents_restaurant WHERE restaurant_id=$1', [c.restaurant_id]);
-    Object.assign(r, { documents: PIECES.map((nature) => ({ nature, fourni: fournis.some((d) => d.nature === nature) })), etablissements: await base.q('SELECT id, nom, commune, statut FROM restaurants WHERE id=$2 OR id IN (SELECT restaurant_id FROM acces_restaurants WHERE compte_id=$1) ORDER BY id', [c.id, c.restaurant_id]) });
+    Object.assign(r, { cuisines: r.cuisine.split(ENTRE_CUISINES), documents: PIECES.map((nature) => ({ nature, fourni: fournis.some((d) => d.nature === nature) })), etablissements: await base.q('SELECT id, nom, commune, statut FROM restaurants WHERE id=$2 OR id IN (SELECT restaurant_id FROM acces_restaurants WHERE compte_id=$1) ORDER BY id', [c.id, c.restaurant_id]) });
     return { compte: { nom: c.nom, fonction: c.fonction, droits: DROITS.restaurant[c.fonction] ?? [] }, restaurant: r };
   });
   app.post<{ Params: { nature: string }; Body: { image: string } }>('/pro/restaurant/documents/:nature', envoiImage, async (req) => {
@@ -48,6 +56,17 @@ export function routesEspaceRestaurant(app: FastifyInstance, ctx: Contexte) {
       await tx.q('INSERT INTO documents_restaurant VALUES ($1,$2,$3) ON CONFLICT (restaurant_id, nature) DO UPDATE SET image_id=$3', [id, req.params.nature, image]);
       if (ancien) await tx.q('DELETE FROM images WHERE id=$1', [ancien.image_id]);
       await tx.q(`UPDATE restaurants SET statut='en_attente' WHERE id=$1 AND statut='complement'`, [id]);
+    });
+    return { ok: true };
+  });
+  /** Sans « logo », il ne change pas ; vide, il est retiré. */
+  app.put<{ Body: { cuisines: string[]; logo?: string } }>('/pro/restaurant/identite', { ...AVEC_LOGO, ...corps({ cuisines: CUISINES, logo: LOGO }, ['cuisines']) }, async (req) => {
+    const c = await exigerPro(ctx, req, R, 'reglages'), { logo } = req.body, cuisine = await cuisinesConnues(req.body.cuisines);
+    await base.transaction(async (tx) => {
+      const [r] = await tx.q('SELECT logo FROM restaurants WHERE id=$1 FOR UPDATE', [c.restaurant_id]);
+      await tx.q('UPDATE restaurants SET cuisine=$2, logo=$3 WHERE id=$1', [c.restaurant_id, cuisine, logo == null ? r.logo : logo ? `/api/images/${await enregistrerImage(tx, c, logo, false)}` : null]);
+      if (logo != null) await effacerLogo(tx, r.logo);
+      await noter(tx, ctx, c, logo == null ? 'A changé les types de cuisine' : 'A changé les types de cuisine et le logo', cuisine);
     });
     return { ok: true };
   });
@@ -62,7 +81,7 @@ export function routesEspaceRestaurant(app: FastifyInstance, ctx: Contexte) {
     const c = await exigerPro(ctx, req, R, 'equipe'), b = req.body as any;
     communeConnue(b.commune);
     await base.transaction(async (tx) => {
-      const [n] = await tx.q(`INSERT INTO restaurants (nom,cuisine,description,commune,adresse,latitude,longitude,illustration,actif,statut,telephone,livraison,retrait,reservation,avance_reservation,preparation_min) SELECT $2,cuisine,description,$3,$4,$5,$6,illustration,false,'en_attente',telephone,livraison,retrait,reservation,avance_reservation,preparation_min FROM restaurants WHERE id=$1 RETURNING id`, [c.restaurant_id, b.nom.trim(), b.commune, b.adresse.trim(), ...centreDe(b.commune)]);
+      const [n] = await tx.q(`INSERT INTO restaurants (nom,cuisine,description,commune,adresse,latitude,longitude,illustration,actif,statut,telephone,livraison,retrait,reservation,avance_reservation,preparation_min,logo) SELECT $2,cuisine,description,$3,$4,$5,$6,illustration,false,'en_attente',telephone,livraison,retrait,reservation,avance_reservation,preparation_min,logo FROM restaurants WHERE id=$1 RETURNING id`, [c.restaurant_id, b.nom.trim(), b.commune, b.adresse.trim(), ...centreDe(b.commune)]);
       await tx.q('INSERT INTO horaires SELECT $2, jour, ouvre, ferme FROM horaires WHERE restaurant_id=$1', [c.restaurant_id, n.id]);
       await tx.q('INSERT INTO zones_livraison VALUES ($1,$2,1000,3000,30,40)', [n.id, b.commune]);
       if (b.copierMenu) for (const p of await tx.q('SELECT * FROM plats WHERE restaurant_id=$1 AND NOT supprime ORDER BY id', [c.restaurant_id])) {

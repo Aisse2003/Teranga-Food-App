@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, aujourdhui, dateCourte, depuis, francs, heure, jourAbrege, jourLong, photo, reduirePhoto, useApi } from '../commun/api';
 import { Bascule, Bouton, Cadre, Champ, Confirmer, Erreur, Etat, Fenetre, Liste, Page, Pastilles, peut, Stat, Tableau, useAdresse, type Onglet } from '../commun/ui';
 import { Carte } from '../commun/Carte';
-import { Telechargement } from '../commun/partage';
+import { ChampLogo, ChoixCuisines, Telechargement } from '../commun/partage';
 import { Journal, Membres } from '../commun/membres';
 import { Reservations } from './salle';
 
@@ -123,12 +123,16 @@ function Finances() {
       <section className="boite"><h2>Abonnement</h2><p style={{ marginBottom: 12 }}>{d.forfait ? <><b>{d.forfait.nom}</b>, {d.forfait.prix == null ? 'prix à définir' : `${francs(d.forfait.prix)} par mois`}</> : 'Aucun forfait.'}</p><Tableau tetes={['Mois', 'Forfait', 'Montant', 'Statut']} nombres={[2]} lignes={d.factures.map((x: any) => ({ cle: x.id, cases: [x.mois, x.forfait, francs(x.montant), <span className={`etat ${x.statut === 'payee' ? 'ok' : 'attention'}`}>{x.statut === 'payee' ? 'Payée' : 'À payer'}</span>] }))} vide="Aucune facture." /></section></div>}</Page>
   );
 }
+function Identite({ moi }: { moi: ReturnType<typeof useApi<any>> }) {
+  const r = moi.d.restaurant, [d, setD] = useState<{ cuisines?: string[]; logo?: string }>({}), [ok, setOk] = useState(false), cuisines = d.cuisines ?? r.cuisines, change = !!Object.keys(d).length, mettre = (x: typeof d) => { setOk(false); setD({ ...d, ...x }); };
+  return <section className="boite pile"><div className="rang entre"><h2>Logo et cuisines</h2>{ok && <b style={{ color: 'var(--vert)' }}>Enregistré</b>}</div><ChampLogo valeur={d.logo ?? r.logo ?? ''} changer={(logo) => mettre({ logo })} /><ChoixCuisines valeur={cuisines} changer={(x) => mettre({ cuisines: x })} /><Bouton disabled={!change || !cuisines.length} onClick={async () => { if (await moi.faire('PUT', '/pro/restaurant/identite', { cuisines, ...(d.logo != null && { logo: d.logo }) }, false)) { setD({}); setOk(true); } }}>Enregistrer</Bouton></section>;
+}
 function Etablissement({ moi }: { moi: ReturnType<typeof useApi<any>> }) {
   const r = moi.d.restaurant, [n, setN] = useState<any>(null), [envoi, setEnvoi] = useState(''), [lieu, setLieu] = useState<{ latitude: number; longitude: number } | null>(null), [lieuOk, setLieuOk] = useState(false);
   const ajouter = async (nature: string, f?: File) => { if (!f) return; setEnvoi(nature); try { await api('POST', `/pro/restaurant/documents/${nature}`, { image: await reduirePhoto(f) }); await moi.charger(); } catch (e: any) { moi.setErreur(e.message); } finally { setEnvoi(''); } };
   const changer = async (id: number) => { try { await api('POST', '/pro/restaurant/changer', { restaurantId: id }); window.location.reload(); } catch (e: any) { moi.setErreur(e.message); } };
   return (
-    <Page titre="Mon établissement" sous={`${r.cuisine}, ${r.adresse}`} erreur={n ? '' : moi.erreur}><div className="grille g3">
+    <Page titre="Mon établissement" sous={`${r.cuisine}, ${r.adresse}`} erreur={n ? '' : moi.erreur}><div className="grille g3">{peut(moi.d.compte.droits, 'reglages') && <Identite key={r.id} moi={moi} />}
       <section className="boite pile"><h2 style={{ margin: 0 }}>Pièces justificatives</h2>{r.documents.map((d: any) => <label key={d.nature} className="champ"><span className="rang entre">{PIECES[d.nature]}<span className={`etat ${d.fourni ? 'ok' : 'attention'}`}>{envoi === d.nature ? 'Envoi…' : d.fourni ? 'Ajoutée' : 'À ajouter'}</span></span><input type="file" accept="image/jpeg,image/png,image/webp" style={{ paddingTop: 9 }} onChange={(e) => ajouter(d.nature, e.target.files?.[0])} /></label>)}<p className="aide">Envoyez une photo lisible. Seule l’équipe qui valide les dossiers peut la voir.</p></section>
       <section className="boite pile"><div className="rang entre"><h2>Mes adresses</h2>{peut(moi.d.compte.droits, 'equipe') && <Bouton petit onClick={() => { moi.setErreur(''); setN({ nom: `${r.nom}, `, commune: '', adresse: '', copierMenu: true }); }}>Ajouter</Bouton>}</div>{r.etablissements.map((e: any) => <div key={e.id} className="rang entre"><span><b>{e.nom}</b><br /><span className="aide">{e.commune}{e.statut !== 'valide' ? ', en validation' : ''}</span></span>{e.id === r.id ? <span className="etat ok">Affiché</span> : <Bouton petit clair onClick={() => changer(e.id)}>Ouvrir</Bouton>}</div>)}<p className="aide">Chaque adresse a son menu, ses horaires et ses finances.</p></section></div>
       <section className="boite pile" style={{ marginTop: 16 }}><div className="rang entre enroule"><div><h2>Position sur la carte</h2><p className="aide">Touchez la carte ou glissez le repère jusqu’à votre entrée. Les clients et les livreurs vous trouvent grâce à lui.</p></div>{lieuOk && !lieu && <b style={{ color: 'var(--vert)' }}>Position enregistrée</b>}<Bouton disabled={!lieu} onClick={async () => { if (await moi.faire('PUT', '/pro/restaurant/position', lieu!, false)) { setLieu(null); setLieuOk(true); } }}>Enregistrer la position</Bouton></div><Carte etiquette="Position du restaurant" choisir deplacer={setLieu} points={[{ id: 'choix', latitude: (lieu ?? r).latitude, longitude: (lieu ?? r).longitude, genre: 'restaurant' }]} /></section>

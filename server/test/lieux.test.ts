@@ -25,7 +25,7 @@ test('restaurants filtrés par région, département et ville', async () => {
   assert.deepEqual(await noms('region=Ziguinchor'), []); assert.deepEqual(await noms('departement=Pikine'), []); assert.deepEqual(await noms('region=Thiès&ville=Ouakam'), []);
 });
 test('un restaurant s’inscrit avec une commune de la liste et part du bon endroit', async () => {
-  const inscrire = (commune: string, telephone: string) => app.inject({ method: 'POST', url: '/api/pro/restaurant/inscription', payload: { nom: 'Chez Fanta', cuisine: 'Pizzeria', commune, adresse: 'Près du marché', responsable: 'Fanta Sané', telephone, email: 'fanta@exemple.sn', motDePasse: 'motdepasse1' } });
+  const inscrire = (commune: string, telephone: string) => app.inject({ method: 'POST', url: '/api/pro/restaurant/inscription', payload: { nom: 'Chez Fanta', cuisines: ['Pizzeria'], commune, adresse: 'Près du marché', responsable: 'Fanta Sané', telephone, email: 'fanta@exemple.sn', motDePasse: 'motdepasse1' } });
   const non = await inscrire('Nulle part', '770009101'); assert.deepEqual([non.statusCode >= 400, non.json().code], [true, 'commune']);
   const oui = await inscrire('Diembéring', '770009102'); assert.ok(oui.statusCode < 300, oui.body);
   const [r] = await base.q(`SELECT latitude, longitude FROM restaurants WHERE nom='Chez Fanta'`); assert.deepEqual([Number(r.latitude), Number(r.longitude)], centreDe('Diembéring'));

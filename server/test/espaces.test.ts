@@ -90,7 +90,8 @@ test('dossier livreur : document privé, validation, puis disponibilité', async
   assert.equal((await api('POST', '/pro/livreur/disponible', { disponible: true }, s.jeton)).corps.disponible, true);
 });
 test('nouveau restaurant : invisible jusqu’à la validation', async () => {
-  const s = await inscrire('restaurant', { nom: 'Chez Fatim', cuisine: 'Cuisine sénégalaise', commune: 'Yoff', adresse: 'Yoff, plage', responsable: 'Fatim Seck', telephone: '770000150', motDePasse: 'motdepasse' });
+  const s = await inscrire('restaurant', { nom: 'Chez Fatim', cuisines: ['Cuisine sénégalaise', 'Grillades'], logo: `data:image/png;base64,${PIXEL}`, commune: 'Yoff', adresse: 'Yoff, plage', responsable: 'Fatim Seck', telephone: '770000150', motDePasse: 'motdepasse' });
+  assert.match((await api('GET', '/pro/restaurant/moi', undefined, s.jeton)).corps.restaurant.logo, /^\/api\/images\//);
   const plat = { nom: 'Domoda', description: 'Sauce tomate', categorie: 'Plats', prix: 2500, preparationMin: 20, illustration: 'thieb', allergenes: '', options: [{ groupe: 'portion', nom: 'Grande', prix: 500 }] };
   const [p] = (await api('POST', '/pro/restaurant/plats', plat, s.jeton)).corps;
   const voir = async () => (await api('GET', '/restaurants?q=domoda')).corps.length;
@@ -101,6 +102,27 @@ test('nouveau restaurant : invisible jusqu’à la validation', async () => {
   assert.equal((await api('PUT', `/pro/restaurant/plats/${p.id}`, { ...plat, prix: 1 }, awa)).statut, 404, 'plat d’un autre restaurant');
   const modifie = (await api('PUT', `/pro/restaurant/plats/${p.id}`, { ...plat, prix: 2700, options: p.options }, s.jeton)).corps[0];
   assert.deepEqual([modifie.prix, modifie.options[0].id], [2700, p.options[0].id]);
+});
+test('plusieurs cuisines et logo : inscription, filtre, modification', async () => {
+  const fiche = async () => (await api('GET', '/restaurants?q=chez fatim')).corps[0], jeton = await pro('restaurant', '770000150', 'motdepasse'), r = await fiche();
+  assert.equal(r.cuisine, 'Cuisine sénégalaise · Grillades');
+  assert.equal((await app.inject({ url: r.logo })).headers['content-type'], 'image/png');
+  for (const [cuisine, attendu] of [['Grillades', true], ['Cuisine sénégalaise', true], ['Pizzeria', false]] as const) assert.equal((await api('GET', `/restaurants?cuisine=${cuisine}`)).corps.some((x: any) => x.id === r.id), attendu, cuisine);
+  const changer = (corps: object, qui = jeton) => api('PUT', '/pro/restaurant/identite', corps, qui);
+  for (const cuisines of [[], ['Inconnue'], ['Pizzeria', 'Pizzeria']]) assert.equal((await changer({ cuisines })).statut, 400);
+  assert.equal((await changer({ cuisines: ['Pizzeria'], logo: 'bm9u' })).statut, 400, 'un fichier qui n’est pas une image est refusé');
+  assert.equal((await changer({ cuisines: ['Pizzeria'] }, khady)).statut, 403, 'réservé au gérant');
+  assert.equal((await fiche()).logo, r.logo);
+  assert.equal((await changer({ cuisines: ['Pizzeria', 'Traiteur'] })).statut, 200);
+  assert.deepEqual([(await fiche()).cuisine, (await fiche()).logo], ['Pizzeria · Traiteur', r.logo], 'sans logo envoyé, il reste');
+  assert.equal((await api('POST', '/pro/admin/categories/supprimer', { genre: 'restaurant', nom: 'Traiteur' }, await pro('admin', '770000300'))).statut, 409, 'une cuisine choisie en second est utilisée');
+  // Une deuxième adresse partage le logo : l'image reste tant qu'une adresse l'utilise.
+  assert.equal((await api('POST', '/pro/restaurant/etablissements', { nom: 'Chez Fatim 2', commune: 'Yoff', adresse: 'Yoff, gare', copierMenu: false }, jeton)).statut, 200);
+  await changer({ cuisines: ['Pizzeria'], logo: '' });
+  assert.equal((await fiche()).logo, null); assert.equal((await app.inject({ url: r.logo })).statusCode, 200);
+  await base.q(`DELETE FROM acces_restaurants WHERE restaurant_id=(SELECT id FROM restaurants WHERE nom='Chez Fatim 2')`); await base.q(`DELETE FROM restaurants WHERE nom='Chez Fatim 2'`);
+  await changer({ cuisines: ['Pizzeria'], logo: PIXEL }); const nouveau = (await fiche()).logo;
+  await changer({ cuisines: ['Pizzeria'], logo: '' }); assert.equal((await app.inject({ url: nouveau })).statusCode, 404, 'l’ancien logo est effacé');
 });
 test('attribution manuelle, prime et suspension de zone', async () => {
   const c = await commander(); await api('POST', `/pro/restaurant/commandes/${c.id}/accepter`, { minutes: 15 }, khady);

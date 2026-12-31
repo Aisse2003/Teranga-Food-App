@@ -29,10 +29,10 @@ export const heure = f({ hour: '2-digit', minute: '2-digit' }), dateCourte = f({
 export const depuis = (iso: string) => { const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); return m < 1 ? 'à l’instant' : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${Math.floor(m / 1440)} j`; };
 export const STATUTS: Record<string, string> = { en_attente: 'À confirmer', confirmee: 'Confirmée', en_preparation: 'En préparation', prete: 'Prête', recuperee: 'Récupérée', en_livraison: 'En livraison', livree: 'Livrée', remise: 'Remise au client', refusee: 'Refusée', annulee: 'Annulée', echec: 'Livraison impossible', demandee: 'À confirmer', proposee: 'Autre horaire proposé', honoree: 'Client venu', absente: 'Client absent' };
 export const ton = (s: string) => (['livree', 'remise', 'honoree', 'prete'].includes(s) ? 'ok' : ['refusee', 'annulee', 'echec', 'absente'].includes(s) ? 'alerte' : ['en_attente', 'demandee'].includes(s) ? 'attention' : '');
-/** Réduit une photo dans le navigateur avant de l'envoyer. */
-export async function reduirePhoto(fichier: File) {
-  const image = await createImageBitmap(fichier).catch(() => { throw new Error('Cette image ne peut pas être lue. Choisissez une photo JPEG ou PNG.'); }), r = Math.min(1, 1200 / Math.max(image.width, image.height)), toile = document.createElement('canvas');
-  toile.width = image.width * r; toile.height = image.height * r; toile.getContext('2d')!.drawImage(image, 0, 0, toile.width, toile.height);
+/** Réduit une photo dans le navigateur avant de l'envoyer. Fond blanc sous les images transparentes : le JPEG les rendrait noires. */
+export async function reduirePhoto(fichier: File, cote = 1200) {
+  const image = await createImageBitmap(fichier).catch(() => { throw new Error('Cette image ne peut pas être lue. Choisissez une photo JPEG ou PNG.'); }), r = Math.min(1, cote / Math.max(image.width, image.height)), toile = document.createElement('canvas'), d = toile.getContext('2d')!;
+  toile.width = image.width * r; toile.height = image.height * r; d.fillStyle = '#fff'; d.fillRect(0, 0, toile.width, toile.height); d.drawImage(image, 0, 0, toile.width, toile.height);
   return toile.toDataURL('image/jpeg', 0.82);
 }
 export const photo = (i: string) => (i.startsWith('/') ? i : `/api/photos/${i}.jpg`);

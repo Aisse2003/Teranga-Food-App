@@ -7,7 +7,7 @@ import { nombreArticles, useEtat } from '@/etat';
 import { francs, note } from '@/format';
 import { C, P, photo } from '@/theme';
 import type { FicheRestaurant } from '@/types';
-import { anime, Attente, Bouton, BoutonRond, Ecran, Pastilles, revenir, s, T, useLarge, Vignette } from '@/ui';
+import { anime, Attente, Bouton, BoutonRond, Ecran, Logo, Pastilles, revenir, s, T, useLarge, Vignette } from '@/ui';
 
 export default function Fiche() {
   const { id } = useLocalSearchParams<{ id: string }>(), m = useSafeAreaInsets(), { lieu, panier, utilisateur } = useEtat(), [cat, setCat] = useState<string | null>(null), large = useLarge();
@@ -25,7 +25,7 @@ export default function Fiche() {
       <View style={[{ height: 200 + m.top, backgroundColor: C.orangeClair }, large && { width: '42%', height: 300, marginLeft: 20, borderRadius: 26, overflow: 'hidden' }]}><Image source={photo(r.illustration)} resizeMode="cover" accessibilityLabel={r.nom} style={{ width: '100%', height: '100%' }} />
         <View style={{ position: 'absolute', left: 20, right: 20, top: m.top + 14, flexDirection: 'row', justifyContent: 'space-between' }}><BoutonRond icone="retour" etiquette="Retour" fond={C.blanc} onPress={() => revenir()} /><View key={String(r.favori)} {...anime(r.favori ? 'bond' : '')}><BoutonRond icone="coeur" etiquette={r.favori ? 'Retirer des favoris' : 'Ajouter aux favoris'} fond={C.blanc} plein={r.favori ? C.bordeaux : undefined} onPress={favori} /></View></View></View>
       <View style={[{ padding: 20, paddingBottom: 14, gap: 6 }, large && { flex: 1 }]}>
-        <T g="titre1">{r.nom}</T><T c={C.gris}>{r.cuisine}, {r.adresse}</T>
+        <View style={[s.ligne, { gap: 14 }]}>{r.logo && <Logo chemin={r.logo} taille={64} />}<View style={{ flex: 1, gap: 4 }}><T g="titre1">{r.nom}</T><T c={C.gris}>{r.cuisine}, {r.adresse}</T></View></View>
         <View style={[s.ligne, { gap: 14, flexWrap: 'wrap' }]}><T c={r.ouvert ? C.vert : C.bordeaux} style={{ fontFamily: P.demi }}>{r.horaire}</T><T c={C.bordeaux} style={{ fontFamily: P.demi }}>{note(r.note)}{r.nombreAvis ? `, ${r.nombreAvis} avis` : ''}</T></View>
         <View style={{ flexDirection: 'row', borderRadius: 16, backgroundColor: C.sable, paddingVertical: 12, marginTop: 8 }}><Info valeur={r.delaiMax != null ? `${r.delaiMin}–${r.delaiMax} min` : '—'} titre="Livraison" /><Info valeur={r.frais != null ? francs(r.frais) : '—'} titre="Frais" /><Info valeur={`${r.preparationMin} min`} titre="Retrait" /></View>
         {lieu ? r.frais == null && <T g="aide">Ce restaurant ne livre pas à {lieu.commune}. Le retrait reste possible.</T> : <T g="aide">Choisissez une adresse sur l’accueil pour voir les frais.</T>}

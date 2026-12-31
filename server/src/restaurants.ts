@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { exigerCompte, utilisateurCourant } from './comptes.ts';
+import { ENTRE_CUISINES } from './contenus.ts';
 import { CENTRES, communesDe, placeDe, REGIONS, VILLES } from './lieux.ts';
 import { accepteMaintenant, horaireDuJour, km, minutes, refuser, type Contexte } from './outils.ts';
 
@@ -26,10 +27,10 @@ export function routesRestaurants(app: FastifyInstance, ctx: Contexte) {
     const liste = await Promise.all(lignes.map(async (r) => ({ ...resume(r), livre: r.livraison && r.frais != null, distance: lat != null && lng != null ? km(lat, lng, r.latitude, r.longitude) : null, prixMin: r.prix_min, ouvert: await accepteMaintenant(base, r.id, ctx.maintenant()), cherche: sansAccent([r.nom, r.cuisine, r.commune, r.noms].join(' ')) })));
     const cle = { distance: (r: any) => r.distance ?? r.id, note: (r: any) => -(r.note ?? 0), prix: (r: any) => r.prixMin ?? 1e9, delai: (r: any) => r.delaiMax ?? 1e9 }[tri as 'note']!;
     return liste
-      .filter((r) => (!q || sansAccent(q).split(/\s+/).every((mot) => r.cherche.includes(mot))) && (!ouvert || r.ouvert) && (!favoris || r.favori) && ici(r.commune) && (!cuisine || r.cuisine === cuisine) && (!service || (service === 'livraison' ? r.livre : (r as any)[service])))
+      .filter((r) => (!q || sansAccent(q).split(/\s+/).every((mot) => r.cherche.includes(mot))) && (!ouvert || r.ouvert) && (!favoris || r.favori) && ici(r.commune) && (!cuisine || r.cuisine.split(ENTRE_CUISINES).includes(cuisine)) && (!service || (service === 'livraison' ? r.livre : (r as any)[service])))
       .sort((a, b) => Number(b.ouvert) - Number(a.ouvert) || cle(a) - cle(b)).map(({ cherche, ...r }) => r);
   });
-  const resume = (r: any) => ({ id: r.id, nom: r.nom, cuisine: r.cuisine, commune: r.commune, illustration: r.illustration, latitude: r.latitude, longitude: r.longitude, livraison: r.livraison, retrait: r.retrait, reservation: r.reservation,
+  const resume = (r: any) => ({ id: r.id, nom: r.nom, cuisine: r.cuisine, commune: r.commune, illustration: r.illustration, logo: r.logo, latitude: r.latitude, longitude: r.longitude, livraison: r.livraison, retrait: r.retrait, reservation: r.reservation,
     note: r.note_nombre ? Math.round((r.note_somme / r.note_nombre) * 10) / 10 : null, nombreAvis: r.note_nombre, frais: r.frais ?? null, minimum: r.minimum ?? null, delaiMin: r.delai_min ?? null, delaiMax: r.delai_max ?? null, favori: !!r.favori });
 
   app.get<{ Params: { id: number }; Querystring: { commune?: string } }>('/restaurants/:id', idParam, async (req) => {

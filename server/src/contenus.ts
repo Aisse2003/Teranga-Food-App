@@ -5,6 +5,8 @@ import { refuser, type Contexte } from './outils.ts';
 
 export const jourTexte = (d: Date) => d.toISOString().slice(0, 10);
 const JOUR = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } as const;
+/** Un restaurant peut avoir plusieurs cuisines, gardées dans une seule colonne : « Pizzeria · Grillades ». */
+export const ENTRE_CUISINES = ' · ', A_LA_CUISINE = (valeur: string) => `${valeur} = ANY(string_to_array(cuisine, '${ENTRE_CUISINES}'))`;
 export async function categories(base: Base, genre: string) { return (await base.q<{ nom: string }>('SELECT nom FROM categories WHERE genre=$1 ORDER BY ordre, nom', [genre])).map((c) => c.nom); }
 
 /** Bannières, catégories, questions fréquentes et textes légaux : lecture publique, écriture par le rôle Contenus. */
@@ -18,7 +20,7 @@ export function routesContenus(app: FastifyInstance, ctx: Contexte) {
 
   const tout = async () => ({
     bannieres: await base.q('SELECT b.id, b.titre, b.texte, b.image, b.restaurant_id AS "restaurantId", b.sponsorise, b.commune, b.debut, b.fin, b.actif, r.nom AS restaurant FROM bannieres b LEFT JOIN restaurants r ON r.id=b.restaurant_id ORDER BY b.id DESC'),
-    categories: await base.q(`SELECT genre, nom, (CASE genre WHEN 'plat' THEN (SELECT count(*) FROM plats WHERE categorie=c.nom AND NOT supprime) ELSE (SELECT count(*) FROM restaurants WHERE cuisine=c.nom) END)::int AS nombre FROM categories c ORDER BY genre, ordre, nom`),
+    categories: await base.q(`SELECT genre, nom, (CASE genre WHEN 'plat' THEN (SELECT count(*) FROM plats WHERE categorie=c.nom AND NOT supprime) ELSE (SELECT count(*) FROM restaurants WHERE ${A_LA_CUISINE('c.nom')}) END)::int AS nombre FROM categories c ORDER BY genre, ordre, nom`),
     questions: await base.q('SELECT id, question, reponse FROM questions ORDER BY id'), textes: await base.q('SELECT cle, contenu FROM textes ORDER BY cle'),
     restaurants: await base.q('SELECT id, nom FROM restaurants WHERE actif ORDER BY nom'),
   });
@@ -37,13 +39,14 @@ export function routesContenus(app: FastifyInstance, ctx: Contexte) {
   app.delete<{ Params: { id: number } }>('/pro/admin/bannieres/:id', avecId(), async (req) => { const c = await exigerPro(ctx, req, A, 'contenus'), [b] = await base.q('DELETE FROM bannieres WHERE id=$1 RETURNING titre', [req.params.id]); if (b) await noter(base, ctx, c, 'A supprimé une bannière', b.titre); return tout(); });
   app.post<{ Body: { genre: string; nom: string } }>('/pro/admin/categories', corps({ genre: { enum: ['restaurant', 'plat'] }, nom: texte(2, 40) }), async (req) => {
     const c = await exigerPro(ctx, req, A, 'contenus'), { genre, nom } = req.body;
+    if (nom.includes('·')) refuser('Le nom ne peut pas contenir « · ».', 'saisie');
     await base.q('INSERT INTO categories (genre,nom,ordre) VALUES ($1,$2,(SELECT coalesce(max(ordre),0)+1 FROM categories WHERE genre=$1)) ON CONFLICT DO NOTHING', [genre, nom.trim()]);
     await noter(base, ctx, c, 'A ajouté une catégorie', nom);
     return tout();
   });
   app.post<{ Body: { genre: string; nom: string } }>('/pro/admin/categories/supprimer', corps({ genre: { enum: ['restaurant', 'plat'] }, nom: texte(2, 40) }), async (req) => {
     const c = await exigerPro(ctx, req, A, 'contenus'), { genre, nom } = req.body;
-    if ((await base.q(genre === 'plat' ? 'SELECT 1 FROM plats WHERE categorie=$1 AND NOT supprime LIMIT 1' : 'SELECT 1 FROM restaurants WHERE cuisine=$1 LIMIT 1', [nom])).length) refuser('Cette catégorie est encore utilisée.', 'utilisee', 409);
+    if ((await base.q(genre === 'plat' ? 'SELECT 1 FROM plats WHERE categorie=$1 AND NOT supprime LIMIT 1' : `SELECT 1 FROM restaurants WHERE ${A_LA_CUISINE('$1')} LIMIT 1`, [nom])).length) refuser('Cette catégorie est encore utilisée.', 'utilisee', 409);
     await base.q('DELETE FROM categories WHERE genre=$1 AND nom=$2', [genre, nom]); await noter(base, ctx, c, 'A supprimé une catégorie', nom);
     return tout();
   });
