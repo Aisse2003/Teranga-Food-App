@@ -17,12 +17,13 @@ import { routesFacturation } from './facturation.ts';
 import { routesSalle } from './espace-salle.ts';
 import { routesPro } from './pro.ts';
 import { servirSites } from './sites.ts';
+import { adresseVisiteur } from './visiteur.ts';
 
 export async function creerApp(ctx: Contexte, options: { origines?: string[]; journal?: boolean; limite?: number; proxys?: number } = {}) {
   const app = Fastify({ logger: options.journal ? { level: 'warn' } : false, bodyLimit: 100_000, trustProxy: (_adresse, saut) => saut < (options.proxys ?? 0) });
   await app.register(cors, { origin: ctx.demo ? true : options.origines ?? [], methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] });
   // Les fichiers du site ne comptent pas. En démonstration, les quatre espaces partagent le même ordinateur.
-  await app.register(rateLimit, { max: options.limite ?? (ctx.demo ? 3000 : 300), timeWindow: '1 minute', allowList: (req: any) => !req.url.startsWith('/api/') || req.url.startsWith('/api/photos/') });
+  await app.register(rateLimit, { max: options.limite ?? (ctx.demo ? 3000 : 300), timeWindow: '1 minute', keyGenerator: adresseVisiteur, allowList: (req: any) => !req.url.startsWith('/api/') || req.url.startsWith('/api/photos/') });
   app.setErrorHandler((erreur: any, _req, rep) => {
     if (erreur instanceof ErreurMetier) return rep.code(erreur.statut).send({ erreur: erreur.message, code: erreur.code });
     if (erreur.validation) return rep.code(400).send({ erreur: 'Vérifiez les informations saisies.', code: 'saisie', detail: erreur.message });
