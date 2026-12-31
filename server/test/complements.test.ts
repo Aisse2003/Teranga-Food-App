@@ -155,7 +155,7 @@ test('carte : position du restaurant, supervision réservée, fond remplaçable'
 });
 test('sites : quatre applications séparées, page commune seulement en démonstration', async () => {
   const lire = async (a: FastifyInstance, url: string) => a.inject({ method: 'GET', url }), pages = await Promise.all(['client', 'livreur', 'restaurant', 'admin'].map(async (s) => (await lire(app, `/${s}/`)).body));
-  assert.equal(new Set(pages).size, 4); assert.match((await lire(app, '/')).body, /démonstration/); assert.equal((await lire(app, '/carte/')).statusCode, 200);
-  const reel = await creerApp({ ...ctx, base, demo: false }, { limite: 100000 }), r = await lire(reel, '/'); assert.deepEqual([r.statusCode, r.headers.location], [302, '/client/']); await reel.close();
+  assert.equal(new Set(pages).size, 4); assert.match((await lire(app, '/')).body, /<title>Teranga Food \| Livraison/); assert.equal((await lire(app, '/carte/')).statusCode, 200);
+  const reel = await creerApp({ ...ctx, base, demo: false }, { limite: 100000 }), r = await lire(reel, '/'); assert.equal(r.statusCode, 200); assert.match(r.body, /<title>Teranga Food \| Livraison/); await reel.close();
 });
 test('opérateurs : aucun logo annoncé tant que le fichier n’est pas déposé', async () => { assert.deepEqual((await api('GET', '/operateurs')).corps, []); });

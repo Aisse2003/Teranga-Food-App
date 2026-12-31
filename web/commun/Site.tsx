@@ -10,7 +10,7 @@ import { Bouton, Champ, Erreur } from './ui';
 
 const BASE = import.meta.env.BASE_URL;
 function Connexion({ entrer }: { entrer: () => void }) {
-  const [erreur, setErreur] = useState(''), [neuf, setNeuf] = useState(false), [sms, setSms] = useState<{ telephone: string; email?: string; codeDemo?: string } | null>(null), [double, setDouble] = useState<{ telephone: string; motDePasse: string } | null>(null), sante = useApi('/sante'), cuisines = useApi('/categories'), communes = useApi<string[]>('/communes');
+  const [erreur, setErreur] = useState(''), [neuf, setNeuf] = useState(role === 'restaurant' && location.search === '?inscription'), [sms, setSms] = useState<{ telephone: string; email?: string; codeDemo?: string } | null>(null), [double, setDouble] = useState<{ telephone: string; motDePasse: string } | null>(null), sante = useApi('/sante'), cuisines = useApi('/categories'), communes = useApi<string[]>('/communes');
   const ouvrir = (r: any) => { session.ecrire(r.jeton); entrer(); };
   const essayer = async (f: () => Promise<void>) => { setErreur(''); try { await f(); } catch (e: any) { setErreur(e.message); } };
   const connecter = (c: { telephone: string; motDePasse: string }, code?: string) => essayer(async () => { try { ouvrir(await api('POST', '/pro/connexion', { role, ...c, ...(code && { code }) })); } catch (e: any) { if (e.code !== 'double') throw e; setDouble(c); } });

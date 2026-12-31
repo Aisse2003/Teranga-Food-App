@@ -31,7 +31,7 @@ Ils s'affichent sur chaque écran de connexion. Mot de passe commun : `demo1234`
 
 - `server` : API Node.js (Fastify) et base PostgreSQL. Sert aussi les sites déjà construits (`server/sites`) et les photos.
 - `mobile` : applications client et livreur, React Native (Expo).
-- `web` : sites React indépendants. `restaurant` et `admin` sont construits séparément : le code de l'administration n'est jamais envoyé aux restaurants. `commun` contient les composants partagés, `carte` la carte, `accueil` la page de démonstration.
+- `web` : sites React indépendants. `restaurant` et `admin` sont construits séparément : le code de l'administration n'est jamais envoyé aux restaurants. `commun` contient les composants partagés, `carte` la carte, `accueil` la page d'accueil publique.
 
 ## Une icône par application
 
