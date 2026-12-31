@@ -51,4 +51,5 @@ async function integree(dossier?: string): Promise<Base> {
   };
 }
 
-export const dossierDonnees = fileURLToPath(new URL('../donnees-v3', import.meta.url));
+/** La démonstration et la vraie plateforme n'utilisent jamais les mêmes données. */
+export const dossierDonnees = (demo: boolean) => fileURLToPath(new URL(demo ? '../donnees-v3' : '../donnees-reelles', import.meta.url));
