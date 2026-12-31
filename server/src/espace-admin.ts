@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { FINIS, interrompre } from './commandes.ts';
 import { avanceDue, DU } from './espace-restaurant.ts';
+import { RESTE_DU } from './paiements.ts';
 import { attribuer, MISSIONS_MAX, solde } from './espace-livreur.ts';
 import { avecId, corps, creerComptePro, DROITS, exigerPro, lireImage, noter, texte, type ComptePro } from './pro.ts';
 import { debutJour, refuser, type Contexte } from './outils.ts';
@@ -183,11 +184,25 @@ export function routesEspaceAdmin(app: FastifyInstance, ctx: Contexte) {
       versements: await base.q(`SELECT v.id, r.nom AS restaurant, v.montant, v.nombre, v.avances, v.statut, v.cree_le AS "creeLe", v.prepare_par AS "prepareParId", p.nom AS "preparePar", q.nom AS "confirmePar" FROM versements v JOIN restaurants r ON r.id=v.restaurant_id JOIN comptes_pro p ON p.id=v.prepare_par LEFT JOIN comptes_pro q ON q.id=v.confirme_par ORDER BY v.id DESC LIMIT 30`),
       especes: (await Promise.all(livreurs.map(async (l) => ({ ...l, ...(await solde(base, l.id)) })))).filter((l) => l.especes || l.declare),
       reversements: await base.q(`SELECT v.id, p.nom AS livreur, v.montant, v.moyen, v.cree_le AS "creeLe" FROM reversements v JOIN comptes_pro p ON p.id=v.livreur_id WHERE v.statut='declare' ORDER BY v.id`),
+      // Argent réel à rendre : DEXPAY n'a pas d'appel de remboursement documenté, l'équipe le fait puis le note ici.
+      aRembourser: await base.q(`SELECT * FROM (SELECT p.reference, coalesce(c.numero, v.numero) AS numero, u.nom AS client, u.telephone, p.moyen, coalesce(p.motif, c.motif, CASE WHEN v.id IS NOT NULL THEN 'Avance de réservation' ELSE 'Remboursement accordé' END) AS motif, p.paye_le, ${RESTE_DU} AS montant FROM paiements p JOIN utilisateurs u ON u.id=p.utilisateur_id LEFT JOIN commandes c ON c.id=p.commande_id LEFT JOIN reservations v ON v.id=p.reservation_id WHERE p.statut='paye') x WHERE montant > 0 ORDER BY paye_le`),
       remboursements: await base.q(`SELECT numero, motif, montant, moyen, auteur FROM (SELECT c.cree_le, c.numero, coalesce(l.decision, c.motif, CASE WHEN c.rembourse_partiel > 0 THEN 'Plat remplacé ou retiré' ELSE 'Remboursement' END) AS motif, coalesce(nullif(l.montant,0), CASE WHEN c.statut_paiement='rembourse' THEN c.total+c.rembourse_partiel ELSE c.rembourse_partiel END) AS montant, c.moyen_paiement AS moyen, coalesce(p.nom,'Automatique') AS auteur FROM commandes c LEFT JOIN reclamations l ON l.commande_id=c.id AND l.montant > 0 LEFT JOIN comptes_pro p ON p.id=l.responsable WHERE c.statut_paiement='rembourse' OR l.montant > 0 OR c.rembourse_partiel > 0
         UNION ALL SELECT v.cree_le, v.numero, 'Avance de réservation', v.avance, v.moyen_paiement, 'Automatique' FROM reservations v WHERE v.avance > 0 AND v.statut_paiement='rembourse') x ORDER BY cree_le DESC LIMIT 20`),
     };
   };
   app.get('/pro/admin/finances', async (req) => { await exigerPro(ctx, req, A, 'finances'); return finances(); });
+  app.post<{ Params: { reference: string }; Body: { montant: number; note: string } }>('/pro/admin/remboursements/:reference', corps({ montant: { type: 'integer', minimum: 1 }, note: texte(3, 200) }), async (req) => {
+    const compte = await exigerPro(ctx, req, A, 'finances'), { montant, note } = req.body;
+    await base.transaction(async (tx) => {
+      const [p] = await tx.q(`SELECT reference FROM paiements WHERE reference=$1 AND statut='paye' FOR UPDATE`, [req.params.reference]);
+      if (!p) refuser('Paiement introuvable.', 'introuvable', 404);
+      const [{ n }] = await tx.q<{ n: number }>(`SELECT ${RESTE_DU} AS n FROM paiements p WHERE p.reference=$1`, [p.reference]);
+      if (n !== montant) refuser(n > 0 ? `Le montant à rembourser a changé : ${n.toLocaleString('fr-FR')} F.` : 'Ce remboursement est déjà noté.', 'montant', 409);
+      await tx.q('INSERT INTO remboursements_faits (reference,montant,note,fait_par,fait_le) VALUES ($1,$2,$3,$4,$5)', [p.reference, montant, note.trim(), compte.id, ctx.maintenant()]);
+      await noter(tx, ctx, compte, `A remboursé ${montant} F : ${note.trim()}`, p.reference);
+    });
+    return finances();
+  });
   app.post<{ Body: { restaurantId: number } }>('/pro/admin/versements', corps({ restaurantId: { type: 'integer' } }), async (req) => {
     const compte = await exigerPro(ctx, req, A, 'finances');
     await base.transaction(async (tx) => {

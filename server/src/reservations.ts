@@ -2,11 +2,26 @@ import type { FastifyInstance } from 'fastify';
 import type { Requetes } from './db.ts';
 import { exigerCompte } from './comptes.ts';
 import { MOYENS } from './commandes.ts';
+import { demanderPaiement, RESTE_DU, surPaiement } from './paiements.ts';
 import { estOuvert, refuser, reglage, type Contexte } from './outils.ts';
 
 export const ESPACES = ['Salle', 'Terrasse', 'Familial', 'VIP'];
 
 export const estBloque = async (r: Requetes, restaurantId: number, quand: Date) => (await r.q('SELECT 1 FROM blocages WHERE restaurant_id=$1 AND debut <= $2 AND fin > $2 LIMIT 1', [restaurantId, quand])).length > 0;
+
+interface Table { cle: string; restaurantId: number; quand: string; personnes: number; espace: string; demande: string; avance: number; moyen: string | null }
+async function enregistrer(r: Requetes, compte: number, x: Table, t: Date) {
+  await r.q(`INSERT INTO reservations (numero,cle,utilisateur_id,restaurant_id,prevue_le,personnes,espace,demande,avance,moyen_paiement,statut,statut_paiement,cree_le)
+    VALUES ('R-' || nextval('numero_reservation'),$1,$2,$3,$4,$5,$6,$7,$8,$9,'demandee',$10,$11) ON CONFLICT (utilisateur_id, cle) DO NOTHING`,
+    [x.cle, compte, x.restaurantId, x.quand, x.personnes, x.espace, x.demande, x.avance, x.moyen, x.avance ? 'paye' : 'sans_avance', t]);
+  return (await r.q<{ id: number }>('SELECT id FROM reservations WHERE utilisateur_id=$1 AND cle=$2', [compte, x.cle]))[0].id;
+}
+surPaiement('reservation', async (tx, compte, x: Table, t) => {
+  if ((await tx.q('SELECT 1 FROM reservations WHERE utilisateur_id=$1 AND cle=$2', [compte, x.cle])).length) return 'Avance déjà payée';
+  if (!(await tx.q('SELECT 1 FROM restaurants WHERE id=$1 AND actif AND reservation', [x.restaurantId])).length) return 'Restaurant fermé entre-temps';
+  if (new Date(x.quand) <= t) return 'Créneau dépassé';
+  return enregistrer(tx, compte, x, t);
+});
 
 export function routesReservations(app: FastifyInstance, ctx: Contexte) {
   const { base } = ctx;
@@ -15,7 +30,8 @@ export function routesReservations(app: FastifyInstance, ctx: Contexte) {
   const lire = async (id: number, compte: number) => {
     const [v] = await base.q(`${SELECTION} AND v.id=$2`, [compte, id]);
     if (!v) return refuser('Réservation introuvable.', 'introuvable', 404);
-    return { ...v, annulationHeures: await reglage(base, 'annulation_reservation_heures') };
+    const [aRendre] = await base.q<{ n: number }>(`SELECT ${RESTE_DU} AS n FROM paiements p WHERE p.reservation_id=$1`, [id]);
+    return { ...v, aRembourser: aRendre?.n ?? 0, annulationHeures: await reglage(base, 'annulation_reservation_heures') };
   };
   app.get('/reservations', async (req) => base.q(`${SELECTION} ORDER BY v.prevue_le DESC LIMIT 100`, [await exigerCompte(ctx, req)]));
   app.get<{ Params: { id: number } }>('/reservations/:id', { schema: idParam }, async (req) => lire(req.params.id, await exigerCompte(ctx, req)));
@@ -28,13 +44,16 @@ export function routesReservations(app: FastifyInstance, ctx: Contexte) {
     if (!r.reservation) refuser('Ce restaurant ne prend pas de réservation.', 'service');
     if (isNaN(quand.getTime()) || quand.getTime() < t.getTime() + 30 * 60_000 || quand.getTime() > t.getTime() + 60 * 86_400_000 || !(await estOuvert(base, r.id, quand)) || (await estBloque(base, r.id, quand))) refuser('Ce créneau n’est pas disponible.', 'creneau');
     if (r.avance_reservation && !b.moyenPaiement) refuser('Choisissez un moyen de paiement pour l’avance.', 'paiement');
-    if (r.avance_reservation && !ctx.demo) refuser('Le paiement de l’avance n’est pas encore disponible.', 'paiement', 503);
-    await base.q(`INSERT INTO reservations (numero,cle,utilisateur_id,restaurant_id,prevue_le,personnes,espace,demande,avance,moyen_paiement,statut,statut_paiement,cree_le)
-      VALUES ('R-' || nextval('numero_reservation'),$1,$2,$3,$4,$5,$6,$7,$8,$9,'demandee',$10,$11) ON CONFLICT (utilisateur_id, cle) DO NOTHING`,
-      [b.cle, compte, r.id, quand, b.personnes, b.espace, b.demande?.trim() ?? '', r.avance_reservation, r.avance_reservation ? b.moyenPaiement : null, r.avance_reservation ? 'paye' : 'sans_avance', t]);
-    const [v] = await base.q<{ id: number }>('SELECT id FROM reservations WHERE utilisateur_id=$1 AND cle=$2', [compte, b.cle]);
+    const table: Table = { cle: b.cle, restaurantId: r.id, quand: quand.toISOString(), personnes: b.personnes, espace: b.espace, demande: b.demande?.trim() ?? '', avance: r.avance_reservation, moyen: r.avance_reservation ? b.moyenPaiement! : null };
+    // Avec une avance réelle, la demande part au restaurant quand DEXPAY confirme le paiement.
+    if (table.avance && !ctx.demo) {
+      const [deja] = await base.q<{ id: number }>('SELECT id FROM reservations WHERE utilisateur_id=$1 AND cle=$2', [compte, b.cle]);
+      if (deja) return lire(deja.id, compte);
+      rep.code(202);
+      return demanderPaiement(ctx, { utilisateurId: compte, nature: 'reservation', cle: b.cle, objet: `Avance de réservation, ${r.nom}`, preparer: async () => ({ contenu: table, montant: table.avance, moyen: table.moyen! }) });
+    }
     rep.code(201);
-    return lire(v.id, compte);
+    return lire(await enregistrer(base, compte, table, t), compte);
   });
 
   app.post<{ Params: { id: number } }>('/reservations/:id/annuler', { schema: idParam }, async (req) => {

@@ -67,7 +67,8 @@ Elles fonctionnent, mais ce sont des choix provisoires :
 
 ## Ce qui est simulé ou absent
 
-- Paiements Wave, Orange Money et carte, remboursements, versements et abonnements : simulés, aucun argent ne circule.
+- Paiements Wave, Orange Money et carte : simulés en démonstration, réels hors démonstration avec DEXPAY (voir plus bas).
+- Remboursements et versements : calculés et suivis dans Administration > Finances, mais l'argent est envoyé à la main. Abonnements : simulés.
 - SMS : le code s'affiche à l'écran. Notifications sur le téléphone : absentes, les annonces s'affichent dans l'application.
 - Carte : OpenStreetMap, avec Internet. Ses serveurs gratuits conviennent à la démonstration, sans garantie de service. Pour l'ouverture au public, prenez un prestataire et renseignez `CARTE_URL` (adresse des images `{z}/{x}/{y}`) et `CARTE_MENTION` (mention légale) dans `server/.env`. Sans Internet, un plan dessiné s'affiche.
 - Le guidage pas à pas du livreur s'ouvre dans Google Maps.
@@ -80,11 +81,21 @@ Elles fonctionnent, mais ce sont des choix provisoires :
 2. Créez le premier administrateur, serveur arrêté : `npm run admin -- "Prénom Nom" "77 123 45 67"`. Le mot de passe s'affiche une seule fois.
 3. Lancez `npm start`, puis ouvrez `/admin/`.
 
+### Paiement en ligne
+
+1. Dans `server/.env`, renseignez les lignes `DEXPAY_...` et `ADRESSE_PUBLIQUE`. Commencez avec les clés de test : rien n'est débité.
+2. Relancez le serveur. Il s'arrête avec une explication si un réglage est faux. Des clés réelles demandent `NODE_ENV=production`.
+3. Avant l'ouverture, faites un vrai paiement d'un petit montant, puis remboursez-le.
+
+Le client paie d'abord, sur la page de DEXPAY. La commande n'est créée, et visible du restaurant, qu'une fois l'argent reçu. Si elle ne peut plus l'être (créneau dépassé, restaurant suspendu), le montant apparaît dans « À rembourser aux clients ». Sans clés, seules les espèces sont acceptées, et les réservations avec avance sont refusées.
+
+Tout l'argent arrive sur le compte DEXPAY dont les clés sont renseignées. Les versements aux restaurants se font ensuite depuis ce compte.
+
 Les réglages, catégories et questions fréquentes de départ sont créés automatiquement. Il reste à brancher un prestataire SMS dans `server/src/comptes.ts` (`envoyerCodeA`) : sans lui, clients, restaurants et livreurs ne peuvent pas s'inscrire.
 
 ## Logos des opérateurs de paiement
 
-L'application affiche des pictogrammes neutres. Pour mettre les logos officiels, déposez `wave.png`, `orange-money.png` et `carte.png` dans `server/photos/operateurs`, avec l'accord de chaque opérateur. Le paiement se branche dans `mobile/src/operateurs.tsx` (demande) et `server/src/commandes.ts` (vérification).
+L'application affiche des pictogrammes neutres. Pour mettre les logos officiels, déposez `wave.png`, `orange-money.png` et `carte.png` dans `server/photos/operateurs`, avec l'accord de chaque opérateur. Le paiement en ligne est dans `server/src/dexpay.ts` (échanges avec DEXPAY) et `server/src/paiements.ts` (suivi).
 
 ## Photos
 
