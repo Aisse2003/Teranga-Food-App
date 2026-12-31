@@ -1,4 +1,4 @@
-:root { --bordeaux: #7a170f; --fonce: #5a1009; --orange: #f18d1b; --sable: #fef1e0; --texte: #2b1512; --gris: #6e5a56; --bord: #a8938d; --ligne: #ede4e0; --vert: #1e6b45; font: 15px/1.4 Figtree, sans-serif; color: var(--texte); }
+:root { --sortie: cubic-bezier(.23, 1, .32, 1); --bordeaux: #7a170f; --fonce: #5a1009; --orange: #f18d1b; --sable: #fef1e0; --texte: #2b1512; --gris: #6e5a56; --bord: #a8938d; --ligne: #ede4e0; --vert: #1e6b45; font: 15px/1.4 Figtree, sans-serif; color: var(--texte); }
 * { box-sizing: border-box; } body { margin: 0; background: #fff; }
 h1, h2, h3, .chiffre { font-family: Outfit, sans-serif; font-weight: 600; margin: 0; line-height: 1.2; } h1 { font-size: 28px; } h2 { font-size: 19px; } h3 { font-size: 17px; } p { margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; } button { cursor: pointer; } a { color: var(--bordeaux); }
@@ -30,7 +30,16 @@ dialog { border: 0; border-radius: 22px; padding: 24px; width: min(560px, calc(1
 .portail { max-width: 1120px; margin: 0 auto; padding: 36px 24px 48px; display: grid; gap: 28px; } .espaces { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; } .espace { border-radius: 22px; overflow: hidden; text-decoration: none; color: inherit; background: var(--sable); display: flex; flex-direction: column; } .espace:hover h2 { text-decoration: underline; } .espace img { width: 100%; height: 170px; object-fit: cover; display: block; } .espace div { padding: 18px; display: grid; gap: 6px; }
 @media (max-width: 900px) { .cadre { grid-template-columns: minmax(0, 1fr); } .menu { position: static; height: auto; gap: 12px; padding: 14px; } .menu nav { flex-direction: row; overflow-x: auto; } .menu nav a { white-space: nowrap; } .menu .compte { grid-auto-flow: column; justify-content: space-between; align-items: center; } .g2 { grid-template-columns: minmax(0, 1fr); } .colonnes { grid-template-columns: minmax(0, 1fr); } }
 @media print { .menu, .tete, .sans-impression { display: none !important; } .cadre { display: block; } dialog { position: static; width: 100%; } main { display: none; } body:not(:has(dialog[open])) main { display: block; } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* Mouvements courts : confirmer un appui, montrer d'où vient une fenêtre, adoucir un changement de page */
+.b, .menu nav a, .lien, .pastilles button, .bascule i, .espace, .choix, .carte { transition: background-color .16s ease, color .16s ease, border-color .16s ease, transform .16s var(--sortie); }
+.b:active:not(:disabled), .pastilles button:active { transform: scale(.97); } .menu nav a:active { transform: scale(.98); }
+input, select, textarea { transition: border-color .16s ease, box-shadow .16s ease; }
+main > *, .entree form > *, .chiffres > *, .colonne > .carte { animation: a-monter .3s var(--sortie) backwards; } main > :nth-child(2), .chiffres > :nth-child(2) { animation-delay: 35ms; } main > :nth-child(3), .chiffres > :nth-child(3) { animation-delay: 70ms; } main > :nth-child(n + 4), .chiffres > :nth-child(n + 4) { animation-delay: 105ms; }
+.barres i { transform-origin: bottom; animation: a-pousser .5s var(--sortie) backwards; } .jauge i { transform-origin: left; animation: a-remplir .5s var(--sortie) backwards; }
+dialog[open] { animation: a-fenetre .22s var(--sortie); } dialog[open]::backdrop { animation: a-voile .2s ease; } .note { animation: a-monter .22s var(--sortie); }
+.carte.neuve { animation: a-monter .3s var(--sortie) backwards, a-neuve 1.6s ease-in-out .3s 3; }
+@keyframes a-monter { from { opacity: 0; transform: translateY(10px); } } @keyframes a-fenetre { from { opacity: 0; transform: scale(.96); } } @keyframes a-voile { from { opacity: 0; } } @keyframes a-pousser { from { transform: scaleY(0); } } @keyframes a-remplir { from { transform: scaleX(0); } } @keyframes a-neuve { 50% { box-shadow: 0 0 0 5px rgb(241 141 27 / .3); } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .plan th, .plan td { padding: 8px 6px; white-space: nowrap; } .plan td { border-left: 1px solid var(--ligne); min-width: 44px; font-size: 13px; } .plan td.prise { background: var(--orange); color: #4a0d07; font-weight: 700; overflow: hidden; }
 dialog { max-height: calc(100vh - 32px); overflow-y: auto; }
 /* Barres de défilement fines, sans flèches, à la place de celles de Windows. */

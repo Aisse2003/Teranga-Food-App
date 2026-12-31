@@ -4,7 +4,7 @@ import '@fontsource/figtree/700.css';
 import '@fontsource/outfit/600.css';
 import '../commun/style.css';
 import './accueil.css';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useApi } from '../commun/api';
 import { Page, Tableau, useAdresse } from '../commun/ui';
@@ -14,14 +14,21 @@ const PLATS = [['thieb', 'Thiéboudienne', '50% 50%'], ['yassa-poulet', 'Yassa p
 const SERVICES = [['Livraison', 'Un livreur vous apporte le repas. Vous suivez chaque étape sur l’écran.'], ['Retrait', 'Commandez à l’avance, puis passez chercher votre plat quand il est prêt.'], ['Table', 'Choisissez la date, l’heure et le nombre de personnes. Le restaurant confirme.']];
 const DEMO = [['client', 'Client'], ['restaurant', 'Restaurant'], ['livreur', 'Livreur'], ['admin', 'Administration']];
 
-/** Le choix du plat fait tourner l'assiette. */
+/** Le choix du plat fait tourner l'assiette. Elle change seule toutes les 4,5 s, jusqu'au premier choix du visiteur. */
 function Ouverture() {
-  const [choix, setChoix] = useState(0), [image, nom, cadrage] = PLATS[choix];
+  const [choix, setChoix] = useState(0), [seul, setSeul] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches), [image, nom, cadrage] = PLATS[choix];
+  useEffect(() => {
+    if (!seul) return;
+    const suivant = (choix + 1) % PLATS.length;
+    new Image().src = photo(PLATS[suivant][0]); // déjà chargée quand son tour vient
+    const t = setTimeout(() => setChoix(suivant), 4500);
+    return () => clearTimeout(t);
+  }, [choix, seul]);
   return (
     <section className="ouverture">
       <div className="promesse">
         <h1>Qu’est-ce qu’on mange&nbsp;?</h1>
-        <div className="carte-plats" role="group" aria-label="Voir un plat">{PLATS.map(([cle, titre], i) => <button key={cle} aria-pressed={i === choix} onClick={() => setChoix(i)}>{titre}</button>)}</div>
+        <div className="carte-plats" role="group" aria-label="Voir un plat">{PLATS.map(([cle, titre], i) => <button key={cle} aria-pressed={i === choix} onClick={() => { setSeul(false); setChoix(i); }}>{titre}</button>)}</div>
         <p>Commandez dans les restaurants près de chez vous, ou réservez une table.</p>
         <a className="appel" href="/client/">Commander</a>
       </div>
